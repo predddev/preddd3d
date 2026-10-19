@@ -1,0 +1,24 @@
+name: predd3d
+description: "A Flutter package for rendering procedural 3D human pose animations. Pass high-level joint values (elbowFlexion, kneeFlexion, fingerCurl) and the package converts them into a smooth skeletal animation."
+version: 0.1.0
+homepage: https://github.com/predddev/predd3d
+
+environment:
+  sdk: ^3.11.4
+  flutter: ">=3.0.0"
+
+executables:
+  predd3d: predd3d
+
+dependencies:
+  flutter:
+    sdk: flutter
+  vector_math: ^2.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  # No assets needed for the initial procedural renderer

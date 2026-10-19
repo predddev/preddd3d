@@ -1,0 +1,87 @@
+{
+  "metadata": {
+    "generatedBy": "predd3d Rig Profile Generator",
+    "detectedRigType": "ReadyPlayerMe",
+    "mappedBonesCount": 19,
+    "instructions": "Edit this file to tweak joint behavior. You can also paste this file into AI to fix inverted limbs or customize rotations."
+  },
+  "modelOrientation": {
+    "exportedForwardDirection": "+Z",
+    "rotationYOffsetDeg": 0.0
+  },
+  "boneNameMapping": {
+    "Hips": "Hips",
+    "Spine": "Spine",
+    "Spine1": "Spine1",
+    "Neck": "Neck",
+    "Head": "Head",
+    "LeftArm": "LeftArm",
+    "LeftForeArm": "LeftForeArm",
+    "LeftHand": "LeftHand",
+    "RightArm": "RightArm",
+    "RightForeArm": "RightForeArm",
+    "RightHand": "RightHand",
+    "LeftUpLeg": "LeftUpLeg",
+    "LeftLeg": "LeftLeg",
+    "LeftFoot": "LeftFoot",
+    "LeftToeBase": "LeftToeBase",
+    "RightUpLeg": "RightUpLeg",
+    "RightLeg": "RightLeg",
+    "RightFoot": "RightFoot",
+    "RightToeBase": "RightToeBase"
+  },
+  "kinematics": {
+    "leftArm": {
+      "abductionAxis": "x",
+      "abductionSign": -1,
+      "flexionAxis": "z",
+      "flexionSign": 1,
+      "restElevationDeg": 47.1,
+      "targetNeutralHangDeg": 10.0
+    },
+    "rightArm": {
+      "abductionAxis": "x",
+      "abductionSign": -1,
+      "flexionAxis": "z",
+      "flexionSign": -1,
+      "restElevationDeg": 47.1,
+      "targetNeutralHangDeg": 10.0
+    },
+    "leftElbow": {
+      "axis": "z",
+      "sign": 1
+    },
+    "rightElbow": {
+      "axis": "z",
+      "sign": -1
+    },
+    "leftHip": {
+      "flexionAxis": "x",
+      "flexionSign": 1,
+      "abductionAxis": "z",
+      "abductionSign": 1
+    },
+    "rightHip": {
+      "flexionAxis": "x",
+      "flexionSign": 1,
+      "abductionAxis": "z",
+      "abductionSign": -1
+    },
+    "leftKnee": {
+      "axis": "x",
+      "sign": -1
+    },
+    "rightKnee": {
+      "axis": "x",
+      "sign": -1
+    },
+    "leftAnkle": {
+      "axis": "x",
+      "sign": 1
+    },
+    "rightAnkle": {
+      "axis": "x",
+      "sign": 1
+    }
+  }
+}

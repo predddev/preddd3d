@@ -1,0 +1,87 @@
+{
+  "metadata": {
+    "generatedBy": "predd3d Rig Profile Generator",
+    "detectedRigType": "Mixamo",
+    "mappedBonesCount": 19,
+    "instructions": "Edit this file to tweak joint behavior. You can also paste this file into AI to fix inverted limbs or customize rotations."
+  },
+  "modelOrientation": {
+    "exportedForwardDirection": "-Z",
+    "rotationYOffsetDeg": 180.0
+  },
+  "boneNameMapping": {
+    "Hips": "mixamorig:Hips",
+    "Spine": "mixamorig:Spine",
+    "Spine1": "mixamorig:Spine1",
+    "Neck": "mixamorig:Neck",
+    "Head": "mixamorig:Head",
+    "LeftArm": "mixamorig:LeftArm",
+    "LeftForeArm": "mixamorig:LeftForeArm",
+    "LeftHand": "mixamorig:LeftHand",
+    "RightArm": "mixamorig:RightArm",
+    "RightForeArm": "mixamorig:RightForeArm",
+    "RightHand": "mixamorig:RightHand",
+    "LeftUpLeg": "mixamorig:LeftUpLeg",
+    "LeftLeg": "mixamorig:LeftLeg",
+    "LeftFoot": "mixamorig:LeftFoot",
+    "LeftToeBase": "mixamorig:LeftToeBase",
+    "RightUpLeg": "mixamorig:RightUpLeg",
+    "RightLeg": "mixamorig:RightLeg",
+    "RightFoot": "mixamorig:RightFoot",
+    "RightToeBase": "mixamorig:RightToeBase"
+  },
+  "kinematics": {
+    "leftArm": {
+      "abductionAxis": "z",
+      "abductionSign": -1,
+      "flexionAxis": "x",
+      "flexionSign": 1,
+      "restElevationDeg": 90.0,
+      "targetNeutralHangDeg": 10.0
+    },
+    "rightArm": {
+      "abductionAxis": "z",
+      "abductionSign": -1,
+      "flexionAxis": "x",
+      "flexionSign": -1,
+      "restElevationDeg": 90.0,
+      "targetNeutralHangDeg": 10.0
+    },
+    "leftElbow": {
+      "axis": "x",
+      "sign": -1
+    },
+    "rightElbow": {
+      "axis": "x",
+      "sign": 1
+    },
+    "leftHip": {
+      "flexionAxis": "x",
+      "flexionSign": 1,
+      "abductionAxis": "z",
+      "abductionSign": 1
+    },
+    "rightHip": {
+      "flexionAxis": "x",
+      "flexionSign": 1,
+      "abductionAxis": "z",
+      "abductionSign": -1
+    },
+    "leftKnee": {
+      "axis": "x",
+      "sign": -1
+    },
+    "rightKnee": {
+      "axis": "x",
+      "sign": -1
+    },
+    "leftAnkle": {
+      "axis": "x",
+      "sign": 1
+    },
+    "rightAnkle": {
+      "axis": "x",
+      "sign": 1
+    }
+  }
+}

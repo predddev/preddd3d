@@ -1,0 +1,25 @@
+name: predd3d_example
+description: Example app for the predd3d package.
+version: 1.0.0+1
+publish_to: 'none'
+
+environment:
+  sdk: ^3.11.4
+  flutter: ">=3.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  model_viewer_plus: ^1.10.0
+  web: ^1.1.0
+  predd3d:
+    path: ../
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/
