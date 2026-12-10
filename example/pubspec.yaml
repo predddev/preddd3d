@@ -1,5 +1,5 @@
 name: predd3d_example
-description: Example app for the predd3d package.
+description: Interactive Exercise & Motion Studio showcasing JSON-driven 3D animations with predd3d.
 version: 1.0.0+1
 publish_to: 'none'
 
@@ -10,8 +10,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  model_viewer_plus: ^1.10.0
-  web: ^1.1.0
   predd3d:
     path: ../
 

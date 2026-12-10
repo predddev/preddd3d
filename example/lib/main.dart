@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'model_viewer_page.dart';
+import 'exercise_studio_page.dart';
 
 void main() => runApp(const Predd3dExampleApp());
 
@@ -9,15 +9,15 @@ class Predd3dExampleApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'predd3d — 3D Human Pose & Movement Engine',
+      title: 'predd3d — 3D Exercise Studio',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFE91E63),
+          seedColor: const Color(0xFF00E5A3),
           brightness: Brightness.dark,
         ),
       ),
-      home: const Model3DViewerPage(),
+      home: const ExerciseStudioPage(),
     );
   }
 }

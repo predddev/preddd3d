@@ -36,3 +36,4 @@ export 'src/rendering/skeleton_resolver.dart' show SkeletonBone, BoneType, Skele
 
 // ── Widget ──────────────────────────────────────────────────────────────────
 export 'src/widgets/human_model_widget.dart';
+export 'src/widgets/human_3d_view.dart';

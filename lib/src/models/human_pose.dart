@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'arm_pose.dart';
 import 'leg_pose.dart';
 import 'spine_pose.dart';
@@ -85,6 +86,14 @@ class HumanPose {
         'spine': spine.toMap(),
       };
 
+  /// Alias for [toMap].
+  Map<String, dynamic> toJson() => toMap();
+
+  /// Serializes this pose to a JSON string.
+  String toJsonString({bool pretty = true}) => pretty
+      ? const JsonEncoder.withIndent('  ').convert(toMap())
+      : jsonEncode(toMap());
+
   factory HumanPose.fromMap(Map<String, dynamic> map) => HumanPose(
         leftArm: map['leftArm'] is Map<String, dynamic>
             ? ArmPose.fromMap(map['leftArm'] as Map<String, dynamic>)
@@ -102,6 +111,18 @@ class HumanPose {
             ? SpinePose.fromMap(map['spine'] as Map<String, dynamic>)
             : const SpinePose(),
       );
+
+  /// Parses a [HumanPose] from a JSON map.
+  factory HumanPose.fromJson(Map<String, dynamic> json) => HumanPose.fromMap(json);
+
+  /// Parses a [HumanPose] from a JSON string.
+  factory HumanPose.fromJsonString(String jsonStr) {
+    final decoded = jsonDecode(jsonStr);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Expected a JSON object for HumanPose.');
+    }
+    return HumanPose.fromMap(decoded);
+  }
 
   @override
   bool operator ==(Object other) =>

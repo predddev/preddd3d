@@ -166,4 +166,69 @@ void main() {
       controller.dispose();
     });
   });
+
+  group('JSON Motion & Pose Serialization', () {
+    test('HumanAnimation round-trips through JSON with curves', () {
+      final original = HumanAnimation(
+        name: 'Squat',
+        duration: const Duration(milliseconds: 1500),
+        looping: true,
+        keyframes: const [
+          AnimationKeyframe(
+            time: 0.0,
+            curve: Curves.linear,
+            pose: HumanPose(rightLeg: LegPose(kneeFlexion: 0)),
+          ),
+          AnimationKeyframe(
+            time: 0.5,
+            curve: Curves.easeInOutCubic,
+            pose: HumanPose(rightLeg: LegPose(hipFlexion: 80, kneeFlexion: 95)),
+          ),
+          AnimationKeyframe(
+            time: 1.0,
+            curve: Curves.easeOut,
+            pose: HumanPose(rightLeg: LegPose(kneeFlexion: 0)),
+          ),
+        ],
+      );
+
+      final jsonStr = original.toJsonString();
+      final decoded = HumanAnimation.fromJsonString(jsonStr);
+
+      expect(decoded.name, 'Squat');
+      expect(decoded.duration.inMilliseconds, 1500);
+      expect(decoded.looping, true);
+      expect(decoded.keyframes.length, 3);
+      expect(decoded.keyframes[1].curve, Curves.easeInOutCubic);
+      expect(decoded.evaluate(0.5).rightLeg.kneeFlexion, 95.0);
+    });
+
+    test('HumanController.jumpToJson & playJson apply pose and animation JSON', () {
+      final controller = HumanController();
+
+      controller.jumpToJson('''
+        {
+          "rightArm": { "shoulderFlexion": 75, "elbowFlexion": 90 }
+        }
+      ''');
+
+      expect(controller.pose.rightArm.shoulderFlexion, 75.0);
+      expect(controller.pose.rightArm.elbowFlexion, 90.0);
+
+      controller.playJson('''
+        {
+          "name": "Curl",
+          "durationMs": 0,
+          "looping": false,
+          "keyframes": [
+            { "time": 0.0, "pose": { "leftArm": { "elbowFlexion": 10 } } },
+            { "time": 1.0, "pose": { "leftArm": { "elbowFlexion": 130 } } }
+          ]
+        }
+      ''');
+
+      expect(controller.pose.leftArm.elbowFlexion, 130.0);
+      controller.dispose();
+    });
+  });
 }

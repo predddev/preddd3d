@@ -36,7 +36,7 @@
       "abductionSign": -1,
       "flexionAxis": "z",
       "flexionSign": 1,
-      "restElevationDeg": 47.1,
+      "restElevationDeg": 30.4,
       "targetNeutralHangDeg": 10.0
     },
     "rightArm": {
@@ -44,7 +44,7 @@
       "abductionSign": -1,
       "flexionAxis": "z",
       "flexionSign": -1,
-      "restElevationDeg": 47.1,
+      "restElevationDeg": 30.4,
       "targetNeutralHangDeg": 10.0
     },
     "leftElbow": {
@@ -57,13 +57,13 @@
     },
     "leftHip": {
       "flexionAxis": "x",
-      "flexionSign": 1,
+      "flexionSign": -1,
       "abductionAxis": "z",
       "abductionSign": 1
     },
     "rightHip": {
       "flexionAxis": "x",
-      "flexionSign": 1,
+      "flexionSign": -1,
       "abductionAxis": "z",
       "abductionSign": -1
     },

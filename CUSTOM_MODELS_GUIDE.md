@@ -23,8 +23,11 @@
    │
 2. Place it in: assets/models/my_character.glb
    │
-3. Run the CLI tool:
-   dart run predd3d assets/models/my_character.glb
+2. Validate your rig is accepted:
+   dart run predd3d check assets/models/my_character.glb
+   │
+3. Generate the rig profile (optional):
+   dart run predd3d rig assets/models/my_character.glb
    │
 4. (Optional) Tweak or paste my_character_rig.json to an AI if any limb needs adjustment
    │
@@ -103,12 +106,11 @@ dart run predd3d inspect assets/models/athlete.glb
 
 ## Step 3: Load the Model in Your Flutter App
 
-Pass your model path to `Web3DHumanViewport`:
+Pass your model path directly to `Human3DView` (exported by `package:predd3d/predd3d.dart`):
 
 ```dart
 import 'package:flutter/material.dart';
 import 'package:predd3d/predd3d.dart';
-import 'viewport/web_3d_viewport.dart';
 
 class CharacterScreen extends StatefulWidget {
   const CharacterScreen({super.key});
@@ -132,9 +134,15 @@ class _CharacterScreenState extends State<CharacterScreen> {
   }
 
   @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Web3DHumanViewport(
+      body: Human3DView(
         controller: _controller,
         modelPath: 'assets/models/athlete.glb', // <-- Your custom model path
         autoRotate: false,

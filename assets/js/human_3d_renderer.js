@@ -10,64 +10,69 @@
   let modelRoot = null;
   const bones = {};
   const initialRotations = {};
+  const initialQuaternions = {};
   const initialPositions = {};
+  const restParentWorldQuats = {};
+  let restFootYs = {};
+  let restModelRootPos = new THREE.Vector3();
   let isAutoRotate = false;
   let currentPose = null;
+  let activeLoadToken = 0;
 
   const deg2rad = (deg) => (deg * Math.PI) / 180.0;
   const rad2deg = (rad) => (rad * 180.0) / Math.PI;
 
+  const DEFAULT_CAM_POS = { x: 0, y: 1.35, z: 3.45 };
+  const DEFAULT_CAM_TARGET = { x: 0, y: 1.05, z: 0 };
+
   // Universal kinematic calibration dictionary
   let cal = {
-    lArm: { flexAxis: 'x', flexSign: 1, abdAxis: 'z', abdSign: -1, hangDrop: 0 },
-    rArm: { flexAxis: 'x', flexSign: -1, abdAxis: 'z', abdSign: -1, hangDrop: 0 },
-    lElbow: { axis: 'x', sign: 1 },
-    rElbow: { axis: 'x', sign: -1 },
-    lHip: { flexAxis: 'x', flexSign: 1, abdAxis: 'z', abdSign: 1 },
-    rHip: { flexAxis: 'x', flexSign: 1, abdAxis: 'z', abdSign: 1 },
+    lArm: { flexAxis: 'z', flexSign: 1, abdAxis: 'x', abdSign: -1, hangDrop: 0 },
+    rArm: { flexAxis: 'z', flexSign: -1, abdAxis: 'x', abdSign: -1, hangDrop: 0 },
+    lElbow: { axis: 'z', sign: 1 },
+    rElbow: { axis: 'z', sign: -1 },
+    lHip: { flexAxis: 'x', flexSign: -1, abdAxis: 'z', abdSign: 1 },
+    rHip: { flexAxis: 'x', flexSign: -1, abdAxis: 'z', abdSign: -1 },
     lKnee: { axis: 'x', sign: -1 },
     rKnee: { axis: 'x', sign: -1 },
     lAnkle: { axis: 'x', sign: 1 },
     rAnkle: { axis: 'x', sign: 1 },
+    lFingers: { axis: 'x', sign: 1 },
+    rFingers: { axis: 'x', sign: 1 },
+    lThumb: { axis: 'z', sign: -1 },
+    rThumb: { axis: 'z', sign: 1 },
   };
 
-  // Expose API immediately to avoid NoSuchMethodError
-  window.initHuman3DViewer = function (containerOrId) {
-    init(containerOrId);
-  };
+  function isFlutterWebRuntime() {
+    return (
+      typeof window._flutter !== 'undefined' ||
+      !!document.querySelector('script[src*="flutter"]')
+    );
+  }
 
-  window.updateHumanPose = function (poseData) {
-    let p = poseData;
-    if (typeof poseData === 'string') {
-      try {
-        p = JSON.parse(poseData);
-      } catch (e) {
-        console.error('human_3d_renderer: JSON parse error', e);
-        return;
-      }
+  function resolveAssetCandidates(rawPath) {
+    if (!rawPath) return [];
+    const list = [];
+    const isFlutter = isFlutterWebRuntime();
+    if (isFlutter && rawPath.startsWith('assets/') && !rawPath.startsWith('assets/assets/')) {
+      list.push('assets/' + rawPath);
     }
-    applyPose(p);
-  };
-
-  window.set3DAutoRotate = function (enable) {
-    isAutoRotate = !!enable;
-    if (controls) controls.autoRotate = isAutoRotate;
-  };
-
-  window.reset3DCamera = function () {
-    if (controls && camera) {
-      camera.position.set(0, 1.3, 2.6);
-      controls.target.set(0, 1.0, 0);
-      controls.update();
+    list.push(rawPath);
+    if (!rawPath.startsWith('assets/')) {
+      list.push('assets/' + rawPath);
+    } else if (!list.includes('assets/' + rawPath)) {
+      list.push('assets/' + rawPath);
     }
-  };
+    list.push('/' + rawPath.replace(/^\/+/, ''));
+    return [...new Set(list)];
+  }
 
   let currentContainer = null;
 
-  function init(containerOrId) {
+  function init(containerOrId, initialModelPath) {
     if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined' || typeof THREE.OrbitControls === 'undefined') {
       console.log('human_3d_renderer: Waiting for THREE.js libraries to load...');
-      setTimeout(() => init(containerOrId), 100);
+      setTimeout(() => init(containerOrId, initialModelPath), 100);
       return;
     }
 
@@ -91,7 +96,7 @@
 
     if (!container) {
       console.log('human_3d_renderer: Waiting for container mount...');
-      setTimeout(() => init(containerOrId), 150);
+      setTimeout(() => init(containerOrId, initialModelPath), 150);
       return;
     }
 
@@ -106,9 +111,9 @@
       controls = new THREE.OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
       controls.dampingFactor = 0.06;
-      controls.target.set(0, 1.0, 0);
+      controls.target.set(DEFAULT_CAM_TARGET.x, DEFAULT_CAM_TARGET.y, DEFAULT_CAM_TARGET.z);
       controls.minDistance = 0.8;
-      controls.maxDistance = 6.0;
+      controls.maxDistance = 6.5;
       controls.maxPolarAngle = Math.PI / 2 + 0.15;
       controls.autoRotate = isAutoRotate;
       controls.update();
@@ -121,8 +126,13 @@
         renderer.setSize(w, h);
       }
 
-      if (currentPose) applyPose(currentPose);
-      else applyNeutralStance();
+      if (initialModelPath) {
+        loadModel(initialModelPath);
+      } else if (currentPose) {
+        applyPose(currentPose);
+      } else {
+        applyNeutralStance();
+      }
 
       console.log('human_3d_renderer: Hot restart handled - re-attached 3D canvas successfully!');
       return;
@@ -136,7 +146,7 @@
     const height = container.clientHeight || 600;
 
     camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 50);
-    camera.position.set(0, 1.3, 2.6);
+    camera.position.set(DEFAULT_CAM_POS.x, DEFAULT_CAM_POS.y, DEFAULT_CAM_POS.z);
 
     // 2. WebGL Renderer
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -154,9 +164,9 @@
     controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
-    controls.target.set(0, 1.0, 0);
+    controls.target.set(DEFAULT_CAM_TARGET.x, DEFAULT_CAM_TARGET.y, DEFAULT_CAM_TARGET.z);
     controls.minDistance = 0.8;
-    controls.maxDistance = 6.0;
+    controls.maxDistance = 6.5;
     controls.maxPolarAngle = Math.PI / 2 + 0.15;
     controls.autoRotate = false;
     controls.autoRotateSpeed = 2.0;
@@ -210,7 +220,7 @@
     setTimeout(updateSize, 500);
 
     // 7. Load GLB Human Model
-    loadModel();
+    loadModel(initialModelPath);
 
     // 8. Render loop
     function animate() {
@@ -268,20 +278,43 @@
     rigType: 'Unknown'
   };
 
+  function cacheRestWorldTransforms() {
+    if (!modelRoot) return;
+    resetBones();
+    modelRoot.position.copy(restModelRootPos);
+    modelRoot.updateMatrixWorld(true);
+
+    Object.keys(restParentWorldQuats).forEach(k => delete restParentWorldQuats[k]);
+    for (const name in bones) {
+      const b = bones[name];
+      const q = new THREE.Quaternion();
+      if (b.parent) b.parent.getWorldQuaternion(q);
+      restParentWorldQuats[name] = q;
+    }
+
+    restFootYs = {};
+    for (const key of ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase']) {
+      const b = getBone(key);
+      if (b) {
+        const v = new THREE.Vector3();
+        b.getWorldPosition(v);
+        restFootYs[key] = v.y;
+      }
+    }
+  }
+
   function loadModel(customPath) {
+    const loadToken = ++activeLoadToken;
     const loader = new THREE.GLTFLoader();
     const candidatePaths = customPath
-      ? [customPath, 'assets/' + customPath, '/' + customPath]
+      ? resolveAssetCandidates(customPath)
       : [
-          'assets/models/human_male.glb',
-          'assets/assets/models/human_male.glb',
-          '/assets/models/human_male.glb',
-          'assets/models/man.glb',
-          'assets/assets/models/man.glb',
-          '/assets/models/man.glb',
+          ...resolveAssetCandidates('assets/models/human_male.glb'),
+          ...resolveAssetCandidates('assets/models/man.glb'),
         ];
 
     function tryLoad(index) {
+      if (loadToken !== activeLoadToken) return;
       if (index >= candidatePaths.length) {
         console.error('human_3d_renderer: Failed to load model from candidate paths:', candidatePaths);
         return;
@@ -290,9 +323,11 @@
       loader.load(
         path,
         (gltf) => {
+          if (loadToken !== activeLoadToken) return;
           if (modelRoot && scene) scene.remove(modelRoot);
           Object.keys(bones).forEach(k => delete bones[k]);
           Object.keys(initialRotations).forEach(k => delete initialRotations[k]);
+          Object.keys(initialQuaternions).forEach(k => delete initialQuaternions[k]);
           Object.keys(initialPositions).forEach(k => delete initialPositions[k]);
 
           modelRoot = gltf.scene;
@@ -303,6 +338,7 @@
           modelRoot.position.x = -center.x;
           modelRoot.position.y = -box.min.y;
           modelRoot.position.z = -center.z;
+          restModelRootPos.copy(modelRoot.position);
 
           // Cache bones and initial rest transforms
           modelRoot.traverse((child) => {
@@ -314,6 +350,7 @@
             if (child.isBone) {
               bones[child.name] = child;
               initialRotations[child.name] = child.rotation.clone();
+              initialQuaternions[child.name] = child.quaternion.clone();
               initialPositions[child.name] = child.position.clone();
             }
           });
@@ -322,6 +359,7 @@
 
           // Check for custom rig profile file or use dynamic auto-calibration
           tryLoadRigProfile(path, (customProfile) => {
+            if (loadToken !== activeLoadToken) return;
             if (customProfile) {
               applyRigProfile(customProfile);
               console.log(`[predd3d] 📄 Applied custom Rig Profile for: ${path}`);
@@ -329,6 +367,8 @@
               calibrateModel();
               console.log(`[predd3d] ⚡ Used dynamic auto-calibration for: ${path}`);
             }
+            cacheRestWorldTransforms();
+            calibrateFingers();
             validateModelRig();
             console.log(`[predd3d] Successfully loaded 3D Model: ${path} (${Object.keys(bones).length} bones)`);
 
@@ -337,7 +377,8 @@
           });
         },
         undefined,
-        (err) => {
+        () => {
+          if (loadToken !== activeLoadToken) return;
           console.warn(`human_3d_renderer: Path ${path} failed, trying next...`);
           tryLoad(index + 1);
         }
@@ -352,7 +393,14 @@
     for (const a of aliases) { if (bones[a]) return bones[a]; }
     const lowerName = name.toLowerCase();
     for (const bName in bones) {
-      if (bName.toLowerCase() === lowerName || bName.toLowerCase().endsWith(':' + lowerName)) return bones[bName];
+      const lowerB = bName.toLowerCase();
+      if (
+        lowerB === lowerName ||
+        lowerB.endsWith(':' + lowerName) ||
+        lowerB === 'mixamorig' + lowerName
+      ) {
+        return bones[bName];
+      }
     }
     return null;
   }
@@ -368,7 +416,7 @@
 
     let detectedType = 'Standard';
     const sampleNames = Object.values(matched);
-    if (sampleNames.some(n => n.startsWith('mixamorig:')))                       detectedType = 'Mixamo';
+    if (sampleNames.some(n => n.startsWith('mixamorig')))                       detectedType = 'Mixamo';
     else if (sampleNames.some(n => n.includes('Wolf3D') || n === 'Hips'))        detectedType = 'ReadyPlayerMe / Clean';
     else if (sampleNames.some(n => n.includes('.L') || n.includes('.R')))        detectedType = 'Blender (Rigify)';
     else if (sampleNames.some(n => n.includes('_l') || n.includes('pelvis')))    detectedType = 'Unreal Engine';
@@ -388,6 +436,91 @@
     return latestRigReport;
   }
 
+  function applyCharSpaceRotation(bone, charQuat) {
+    if (!bone || !initialQuaternions[bone.name] || !restParentWorldQuats[bone.name]) return;
+    const pWQ = restParentWorldQuats[bone.name];
+    const qLocal = pWQ.clone().invert().multiply(charQuat).multiply(pWQ).multiply(initialQuaternions[bone.name]);
+    bone.quaternion.copy(qLocal);
+  }
+
+  function calibrateFingers() {
+    if (!modelRoot) return;
+    resetBones();
+    modelRoot.updateMatrixWorld(true);
+
+    const DELTA = 0.25;
+    for (const side of ['Left', 'Right']) {
+      const arm = getBone(`${side}Arm`);
+      const elbow = getBone(`${side}ForeArm`);
+      const idx1 = getBone(`${side}HandIndex1`) || getBone(`${side}HandIndex`);
+      const idx3 = getBone(`${side}HandIndex3`) || getBone(`${side}HandIndex2`);
+      if (!idx1 || !idx3 || !initialRotations[idx1.name]) continue;
+
+      let isTPose = false;
+      if (arm && elbow) {
+        const aP = new THREE.Vector3(); arm.getWorldPosition(aP);
+        const eP = new THREE.Vector3(); elbow.getWorldPosition(eP);
+        const d = eP.sub(aP);
+        const deg = rad2deg(Math.atan2(Math.abs(d.x), Math.max(-d.y, 0.001)));
+        isTPose = deg > 60;
+      }
+
+      let bestAx = 'z';
+      let bestSign = 1;
+      let bestScore = -Infinity;
+      for (const ax of ['x', 'y', 'z']) {
+        const p0 = new THREE.Vector3(); idx3.getWorldPosition(p0);
+        idx1.rotation[ax] += DELTA;
+        modelRoot.updateMatrixWorld(true);
+        const p1 = new THREE.Vector3(); idx3.getWorldPosition(p1);
+        idx1.rotation.copy(initialRotations[idx1.name]);
+        modelRoot.updateMatrixWorld(true);
+
+        const diff = p1.sub(p0);
+        // In T-pose palms face down (-Y). In A-pose palms face inward toward body center (Left: -X, Right: +X).
+        const score = isTPose ? -diff.y : (side === 'Left' ? -diff.x : diff.x);
+        if (Math.abs(score) > bestScore) {
+          bestScore = Math.abs(score);
+          bestAx = ax;
+          bestSign = score >= 0 ? 1 : -1;
+        }
+      }
+      if (side === 'Left') cal.lFingers = { axis: bestAx, sign: bestSign };
+      else cal.rFingers = { axis: bestAx, sign: bestSign };
+
+      // Calibrate Thumb separately: curl toward Pinky1 across the palm
+      const t1 = getBone(`${side}HandThumb1`);
+      const t3 = getBone(`${side}HandThumb3`) || getBone(`${side}HandThumb2`);
+      const p1 = getBone(`${side}HandPinky1`);
+      if (t1 && t3 && p1 && initialRotations[t1.name]) {
+        const pPinky = new THREE.Vector3(); p1.getWorldPosition(pPinky);
+        const pThumb = new THREE.Vector3(); t3.getWorldPosition(pThumb);
+        const toPinky = pPinky.sub(pThumb).normalize();
+
+        let tAx = 'z';
+        let tSign = 1;
+        let tBest = -Infinity;
+        for (const ax of ['x', 'y', 'z']) {
+          const tp0 = new THREE.Vector3(); t3.getWorldPosition(tp0);
+          t1.rotation[ax] += DELTA;
+          modelRoot.updateMatrixWorld(true);
+          const tp1 = new THREE.Vector3(); t3.getWorldPosition(tp1);
+          t1.rotation.copy(initialRotations[t1.name]);
+          modelRoot.updateMatrixWorld(true);
+
+          const score = tp1.sub(tp0).dot(toPinky);
+          if (Math.abs(score) > tBest) {
+            tBest = Math.abs(score);
+            tAx = ax;
+            tSign = score >= 0 ? 1 : -1;
+          }
+        }
+        if (side === 'Left') cal.lThumb = { axis: tAx, sign: tSign };
+        else cal.rThumb = { axis: tAx, sign: tSign };
+      }
+    }
+  }
+
   /**
    * Universal Kinematic Calibration:
    * Dynamically probes every joint axis (X, Y, Z) with a test rotation and measures
@@ -405,7 +538,7 @@
       const toePos  = new THREE.Vector3(); lToe.getWorldPosition(toePos);
       modelRoot.rotation.y = (toePos.z < footPos.z) ? Math.PI : 0;
     }
-    modelRoot.updateMatrixWorld(true);
+    cacheRestWorldTransforms();
 
     const DELTA = 0.15; // probe test rotation in radians (~8.6 deg)
 
@@ -413,55 +546,67 @@
       if (!bone || !downstream) return new THREE.Vector3();
       const before = new THREE.Vector3();
       downstream.getWorldPosition(before);
+      const old = bone.rotation[axis];
       bone.rotation[axis] += DELTA;
       modelRoot.updateMatrixWorld(true);
       const after = new THREE.Vector3();
       downstream.getWorldPosition(after);
-      bone.rotation[axis] -= DELTA;
+      bone.rotation[axis] = old;
       modelRoot.updateMatrixWorld(true);
       return after.sub(before);
     }
 
+    function probeBestAxis(bone, downstream, targetVec) {
+      let bestAx = 'x', bestSign = 1, bestDot = -Infinity;
+      for (const ax of ['x', 'y', 'z']) {
+        const d = probeAxis(bone, downstream, ax);
+        const dot = d.dot(targetVec);
+        if (Math.abs(dot) > bestDot) {
+          bestDot = Math.abs(dot);
+          bestAx = ax;
+          bestSign = dot >= 0 ? 1 : -1;
+        }
+      }
+      return { axis: bestAx, sign: bestSign };
+    }
+
     // 1. Left Arm (Abduction & Flexion & Rest Hang)
-    const lArm  = getBone('LeftArm');
-    const lHand = getBone('LeftHand') || getBone('LeftForeArm');
+    const lArm      = getBone('LeftArm');
+    const lForeArm  = getBone('LeftForeArm');
+    const lHand     = getBone('LeftHand') || lForeArm;
     if (lArm && lHand) {
       const pX = probeAxis(lArm, lHand, 'x');
       const pY = probeAxis(lArm, lHand, 'y');
       const pZ = probeAxis(lArm, lHand, 'z');
       const map = { x: pX, y: pY, z: pZ };
 
-      // Flexion: local axis that produces greatest sagittal motion (|dz|)
       let flexAxis = 'x'; let maxDz = 0;
       ['x', 'y', 'z'].forEach(ax => {
         if (Math.abs(map[ax].z) > maxDz) { maxDz = Math.abs(map[ax].z); flexAxis = ax; }
       });
       const flexSign = map[flexAxis].z > 0 ? 1 : -1;
 
-      // Abduction: local axis (other than flexion) that produces greatest frontal motion (|dx| or |dy|)
       let abdAxis = 'z'; let maxFrontal = 0;
       ['x', 'y', 'z'].forEach(ax => {
         if (ax === flexAxis) return;
         const f = Math.sqrt(map[ax].x * map[ax].x + map[ax].y * map[ax].y);
         if (f > maxFrontal) { maxFrontal = f; abdAxis = ax; }
       });
-      // dy > 0 means positive rotation raises the arm (abduction)
       const abdSign = map[abdAxis].y > 0 ? 1 : -1;
 
-      // Measure rest pose elevation angle from vertical straight-down
       const armPos = new THREE.Vector3(); lArm.getWorldPosition(armPos);
-      const handPos = new THREE.Vector3(); lHand.getWorldPosition(handPos);
-      const dir = handPos.sub(armPos);
+      const upperEnd = new THREE.Vector3(); (lForeArm || lHand).getWorldPosition(upperEnd);
+      const dir = upperEnd.sub(armPos);
       const restAngle = Math.atan2(Math.abs(dir.x), Math.max(-dir.y, 0.001));
-      const targetHang = deg2rad(10); // natural relaxed human arm hang ~10 deg
-      const hangDrop = Math.max(0, restAngle - targetHang);
+      const hangDrop = Math.max(0, restAngle - deg2rad(10));
 
       cal.lArm = { flexAxis, flexSign, abdAxis, abdSign, hangDrop };
     }
 
     // 2. Right Arm (Abduction & Flexion & Rest Hang)
-    const rArm  = getBone('RightArm');
-    const rHand = getBone('RightHand') || getBone('RightForeArm');
+    const rArm      = getBone('RightArm');
+    const rForeArm  = getBone('RightForeArm');
+    const rHand     = getBone('RightHand') || rForeArm;
     if (rArm && rHand) {
       const pX = probeAxis(rArm, rHand, 'x');
       const pY = probeAxis(rArm, rHand, 'y');
@@ -483,139 +628,54 @@
       const abdSign = map[abdAxis].y > 0 ? 1 : -1;
 
       const armPos = new THREE.Vector3(); rArm.getWorldPosition(armPos);
-      const handPos = new THREE.Vector3(); rHand.getWorldPosition(handPos);
-      const dir = handPos.sub(armPos);
+      const upperEnd = new THREE.Vector3(); (rForeArm || rHand).getWorldPosition(upperEnd);
+      const dir = upperEnd.sub(armPos);
       const restAngle = Math.atan2(Math.abs(dir.x), Math.max(-dir.y, 0.001));
-      const targetHang = deg2rad(10);
-      const hangDrop = Math.max(0, restAngle - targetHang);
+      const hangDrop = Math.max(0, restAngle - deg2rad(10));
 
       cal.rArm = { flexAxis, flexSign, abdAxis, abdSign, hangDrop };
     }
 
-    // 3. Elbows (Flexion)
-    const lForeArm = getBone('LeftForeArm');
-    if (lForeArm && lHand) {
-      const pX = probeAxis(lForeArm, lHand, 'x');
-      const pY = probeAxis(lForeArm, lHand, 'y');
-      const pZ = probeAxis(lForeArm, lHand, 'z');
-      const map = { x: pX, y: pY, z: pZ };
-      let axis = 'x'; let max = 0;
-      ['x', 'y', 'z'].forEach(ax => {
-        const mag = Math.sqrt(map[ax].y * map[ax].y + map[ax].z * map[ax].z);
-        if (mag > max) { max = mag; axis = ax; }
-      });
-      // Bending elbow brings hand up/forward
-      const sign = (map[axis].z > 0 || map[axis].y > 0) ? 1 : -1;
-      cal.lElbow = { axis, sign };
+    // 3. Elbows: put arms in neutral hang FIRST, then probe ForeArm axis that moves Hand forward (+Z)
+    if (lArm && lForeArm && lHand) {
+      applyCharSpaceRotation(lArm, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -cal.lArm.hangDrop));
+      modelRoot.updateMatrixWorld(true);
+      cal.lElbow = probeBestAxis(lForeArm, lHand, new THREE.Vector3(0, 0, 1));
+      resetBones();
     }
-
-    const rForeArm = getBone('RightForeArm');
-    if (rForeArm && rHand) {
-      const pX = probeAxis(rForeArm, rHand, 'x');
-      const pY = probeAxis(rForeArm, rHand, 'y');
-      const pZ = probeAxis(rForeArm, rHand, 'z');
-      const map = { x: pX, y: pY, z: pZ };
-      let axis = 'x'; let max = 0;
-      ['x', 'y', 'z'].forEach(ax => {
-        const mag = Math.sqrt(map[ax].y * map[ax].y + map[ax].z * map[ax].z);
-        if (mag > max) { max = mag; axis = ax; }
-      });
-      const sign = (map[axis].z > 0 || map[axis].y > 0) ? 1 : -1;
-      cal.rElbow = { axis, sign };
+    if (rArm && rForeArm && rHand) {
+      applyCharSpaceRotation(rArm, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), cal.rArm.hangDrop));
+      modelRoot.updateMatrixWorld(true);
+      cal.rElbow = probeBestAxis(rForeArm, rHand, new THREE.Vector3(0, 0, 1));
+      resetBones();
     }
 
     // 4. Hips & Thighs
     const lUpLeg = getBone('LeftUpLeg');
     const lLeg   = getBone('LeftLeg');
     if (lUpLeg && lLeg) {
-      const pX = probeAxis(lUpLeg, lLeg, 'x');
-      const pY = probeAxis(lUpLeg, lLeg, 'y');
-      const pZ = probeAxis(lUpLeg, lLeg, 'z');
-      const map = { x: pX, y: pY, z: pZ };
-      let flexAxis = 'x'; let maxDz = 0;
-      ['x', 'y', 'z'].forEach(ax => {
-        if (Math.abs(map[ax].z) > maxDz) { maxDz = Math.abs(map[ax].z); flexAxis = ax; }
-      });
-      const flexSign = map[flexAxis].z > 0 ? 1 : -1;
-
-      let abdAxis = 'z'; let maxDx = 0;
-      ['x', 'y', 'z'].forEach(ax => {
-        if (ax === flexAxis) return;
-        if (Math.abs(map[ax].x) > maxDx) { maxDx = Math.abs(map[ax].x); abdAxis = ax; }
-      });
-      // Left leg abduction moves thigh toward screen right / model left (+X)
-      const abdSign = map[abdAxis].x > 0 ? 1 : -1;
-      cal.lHip = { flexAxis, flexSign, abdAxis, abdSign };
+      const f = probeBestAxis(lUpLeg, lLeg, new THREE.Vector3(0, 0, 1));
+      const a = probeBestAxis(lUpLeg, lLeg, new THREE.Vector3(1, 0, 0));
+      cal.lHip = { flexAxis: f.axis, flexSign: f.sign, abdAxis: a.axis, abdSign: a.sign };
     }
 
     const rUpLeg = getBone('RightUpLeg');
     const rLeg   = getBone('RightLeg');
     if (rUpLeg && rLeg) {
-      const pX = probeAxis(rUpLeg, rLeg, 'x');
-      const pY = probeAxis(rUpLeg, rLeg, 'y');
-      const pZ = probeAxis(rUpLeg, rLeg, 'z');
-      const map = { x: pX, y: pY, z: pZ };
-      let flexAxis = 'x'; let maxDz = 0;
-      ['x', 'y', 'z'].forEach(ax => {
-        if (Math.abs(map[ax].z) > maxDz) { maxDz = Math.abs(map[ax].z); flexAxis = ax; }
-      });
-      const flexSign = map[flexAxis].z > 0 ? 1 : -1;
-
-      let abdAxis = 'z'; let maxDx = 0;
-      ['x', 'y', 'z'].forEach(ax => {
-        if (ax === flexAxis) return;
-        if (Math.abs(map[ax].x) > maxDx) { maxDx = Math.abs(map[ax].x); abdAxis = ax; }
-      });
-      // Right leg abduction moves thigh toward screen left / model right (-X)
-      const abdSign = map[abdAxis].x < 0 ? 1 : -1;
-      cal.rHip = { flexAxis, flexSign, abdAxis, abdSign };
+      const f = probeBestAxis(rUpLeg, rLeg, new THREE.Vector3(0, 0, 1));
+      const a = probeBestAxis(rUpLeg, rLeg, new THREE.Vector3(-1, 0, 0));
+      cal.rHip = { flexAxis: f.axis, flexSign: f.sign, abdAxis: a.axis, abdSign: a.sign };
     }
 
-    // 5. Knees
-    if (lLeg && lFoot) {
-      const pX = probeAxis(lLeg, lFoot, 'x');
-      const pY = probeAxis(lLeg, lFoot, 'y');
-      const pZ = probeAxis(lLeg, lFoot, 'z');
-      const map = { x: pX, y: pY, z: pZ };
-      let axis = 'x'; let max = 0;
-      ['x', 'y', 'z'].forEach(ax => {
-        if (Math.abs(map[ax].z) > max) { max = Math.abs(map[ax].z); axis = ax; }
-      });
-      // Bending knee moves foot backward (-Z)
-      const sign = map[axis].z < 0 ? 1 : -1;
-      cal.lKnee = { axis, sign };
-    }
-
+    // 5. Knees (bend moves foot backward -Z)
+    if (lLeg && lFoot) cal.lKnee = probeBestAxis(lLeg, lFoot, new THREE.Vector3(0, 0, -1));
     const rFoot = getBone('RightFoot');
-    if (rLeg && rFoot) {
-      const pX = probeAxis(rLeg, rFoot, 'x');
-      const pY = probeAxis(rLeg, rFoot, 'y');
-      const pZ = probeAxis(rLeg, rFoot, 'z');
-      const map = { x: pX, y: pY, z: pZ };
-      let axis = 'x'; let max = 0;
-      ['x', 'y', 'z'].forEach(ax => {
-        if (Math.abs(map[ax].z) > max) { max = Math.abs(map[ax].z); axis = ax; }
-      });
-      const sign = map[axis].z < 0 ? 1 : -1;
-      cal.rKnee = { axis, sign };
-    }
+    if (rLeg && rFoot) cal.rKnee = probeBestAxis(rLeg, rFoot, new THREE.Vector3(0, 0, -1));
 
-    // 6. Ankles
-    if (lFoot && lToe) {
-      const pX = probeAxis(lFoot, lToe, 'x');
-      const pZ = probeAxis(lFoot, lToe, 'z');
-      const axis = Math.abs(pX.y) > Math.abs(pZ.y) ? 'x' : 'z';
-      const sign = (axis === 'x' ? pX.y : pZ.y) > 0 ? 1 : -1;
-      cal.lAnkle = { axis, sign };
-    }
+    // 6. Ankles (dorsiflexion moves toes upward +Y)
+    if (lFoot && lToe) cal.lAnkle = probeBestAxis(lFoot, lToe, new THREE.Vector3(0, 1, 0));
     const rToe = getBone('RightToeBase');
-    if (rFoot && rToe) {
-      const pX = probeAxis(rFoot, rToe, 'x');
-      const pZ = probeAxis(rFoot, rToe, 'z');
-      const axis = Math.abs(pX.y) > Math.abs(pZ.y) ? 'x' : 'z';
-      const sign = (axis === 'x' ? pX.y : pZ.y) > 0 ? 1 : -1;
-      cal.rAnkle = { axis, sign };
-    }
+    if (rFoot && rToe) cal.rAnkle = probeBestAxis(rFoot, rToe, new THREE.Vector3(0, 1, 0));
 
     console.log('[predd3d] Universal Kinematic Auto-Calibration Complete:', JSON.stringify(cal));
   }
@@ -624,17 +684,17 @@
     const jsonPath = modelPath.replace(/\.glb$/i, '_rig.json');
     const candidates = [
       jsonPath,
-      'assets/' + jsonPath,
-      '/' + jsonPath,
+      ...resolveAssetCandidates(jsonPath),
       jsonPath.replace(/^assets\//, ''),
     ];
+    const uniqueCandidates = [...new Set(candidates)];
 
     function tryFetch(i) {
-      if (i >= candidates.length) {
+      if (i >= uniqueCandidates.length) {
         callback(null);
         return;
       }
-      fetch(candidates[i])
+      fetch(uniqueCandidates[i])
         .then(res => {
           if (res.ok) return res.json();
           throw new Error('Not found');
@@ -696,8 +756,8 @@
       }
       if (k.leftElbow) cal.lElbow = { axis: k.leftElbow.axis || 'x', sign: k.leftElbow.sign !== undefined ? k.leftElbow.sign : 1 };
       if (k.rightElbow) cal.rElbow = { axis: k.rightElbow.axis || 'x', sign: k.rightElbow.sign !== undefined ? k.rightElbow.sign : -1 };
-      if (k.leftHip) cal.lHip = { flexAxis: k.leftHip.flexionAxis || 'x', flexSign: k.leftHip.flexionSign || 1, abdAxis: k.leftHip.abductionAxis || 'z', abdSign: k.leftHip.abductionSign || 1 };
-      if (k.rightHip) cal.rHip = { flexAxis: k.rightHip.flexionAxis || 'x', flexSign: k.rightHip.flexionSign || 1, abdAxis: k.rightHip.abductionAxis || 'z', abdSign: k.rightHip.abductionSign || -1 };
+      if (k.leftHip) cal.lHip = { flexAxis: k.leftHip.flexionAxis || 'x', flexSign: k.leftHip.flexionSign !== undefined ? k.leftHip.flexionSign : -1, abdAxis: k.leftHip.abductionAxis || 'z', abdSign: k.leftHip.abductionSign !== undefined ? k.leftHip.abductionSign : 1 };
+      if (k.rightHip) cal.rHip = { flexAxis: k.rightHip.flexionAxis || 'x', flexSign: k.rightHip.flexionSign !== undefined ? k.rightHip.flexionSign : -1, abdAxis: k.rightHip.abductionAxis || 'z', abdSign: k.rightHip.abductionSign !== undefined ? k.rightHip.abductionSign : -1 };
       if (k.leftKnee) cal.lKnee = { axis: k.leftKnee.axis || 'x', sign: k.leftKnee.sign !== undefined ? k.leftKnee.sign : -1 };
       if (k.rightKnee) cal.rKnee = { axis: k.rightKnee.axis || 'x', sign: k.rightKnee.sign !== undefined ? k.rightKnee.sign : -1 };
       if (k.leftAnkle) cal.lAnkle = { axis: k.leftAnkle.axis || 'x', sign: k.leftAnkle.sign !== undefined ? k.leftAnkle.sign : 1 };
@@ -707,7 +767,7 @@
 
   function resetBones() {
     for (const name in bones) {
-      if (initialRotations[name]) bones[name].rotation.copy(initialRotations[name]);
+      if (initialQuaternions[name]) bones[name].quaternion.copy(initialQuaternions[name]);
       if (initialPositions[name]) bones[name].position.copy(initialPositions[name]);
     }
   }
@@ -717,22 +777,31 @@
    * Relaxes the model into a natural anatomical hang, whether rest pose was T-pose or A-pose.
    */
   function applyNeutralStance() {
+    if (!modelRoot) return;
     resetBones();
+    modelRoot.position.copy(restModelRootPos);
+
     const lArm = getBone('LeftArm');
-    if (lArm && initialRotations[lArm.name] && cal.lArm) {
-      lArm.rotation.copy(initialRotations[lArm.name]);
-      lArm.rotation[cal.lArm.abdAxis] -= cal.lArm.abdSign * cal.lArm.hangDrop;
+    if (lArm && cal.lArm) {
+      applyCharSpaceRotation(
+        lArm,
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -cal.lArm.hangDrop)
+      );
     }
     const rArm = getBone('RightArm');
-    if (rArm && initialRotations[rArm.name] && cal.rArm) {
-      rArm.rotation.copy(initialRotations[rArm.name]);
-      rArm.rotation[cal.rArm.abdAxis] -= cal.rArm.abdSign * cal.rArm.hangDrop;
+    if (rArm && cal.rArm) {
+      applyCharSpaceRotation(
+        rArm,
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), cal.rArm.hangDrop)
+      );
     }
+    modelRoot.updateMatrixWorld(true);
   }
 
   /**
    * applyPose()
-   * Maps Flutter HumanPose anatomical angles to 3D skeleton using auto-calibrated axes.
+   * Maps Flutter HumanPose anatomical angles to 3D skeleton using character-space
+   * quaternion kinematics and exact world-space foot grounding.
    */
   function applyPose(pose) {
     if (!pose) return;
@@ -740,58 +809,51 @@
     if (!modelRoot || Object.keys(bones).length === 0) return;
 
     resetBones();
+    modelRoot.position.copy(restModelRootPos);
 
-    // ── 0. HIPS / PELVIS TRANSLATION (GROUND RETENTION FOR SQUATS) ──
-    const lLegData = pose.leftLeg  || {};
+    const lLegData = pose.leftLeg || {};
     const rLegData = pose.rightLeg || {};
-    const hips = getBone('Hips');
-    if (hips && initialPositions[hips.name]) {
-      const initPos = initialPositions[hips.name];
-      const maxKnee = Math.max(lLegData.kneeFlexion || 0, rLegData.kneeFlexion || 0);
-      const kneeRad = deg2rad(Math.min(maxKnee, 120));
-      const drop     = (1.0 - Math.cos(kneeRad * 0.85)) * 0.48;
-      const pushBack = Math.sin(kneeRad * 0.6) * 0.14;
-      hips.position.y = initPos.y - drop;
-      hips.position.z = initPos.z + pushBack;
-    }
 
-    // ── 1. SPINE & NECK ──
+    // ── 1. SPINE & NECK (Character-space rotations) ──
     const spineData = pose.spine || {};
     const spine = getBone('Spine');
-    if (spine && initialRotations[spine.name]) {
-      const init = initialRotations[spine.name];
-      spine.rotation.x = init.x + deg2rad(spineData.lowerFlexion     || 0);
-      spine.rotation.z = init.z - deg2rad(spineData.lowerLateralBend || 0);
-      spine.rotation.y = init.y + deg2rad(spineData.lowerRotation    || 0);
+    if (spine) {
+      const qSpine = new THREE.Quaternion()
+        .setFromAxisAngle(new THREE.Vector3(0, 1, 0), deg2rad(spineData.lowerRotation || 0))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), deg2rad(spineData.lowerFlexion || 0)))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, -1), deg2rad(spineData.lowerLateralBend || 0)));
+      applyCharSpaceRotation(spine, qSpine);
     }
     const spine1 = getBone('Spine1') || getBone('Spine2');
-    if (spine1 && initialRotations[spine1.name]) {
-      const init = initialRotations[spine1.name];
-      spine1.rotation.x = init.x + deg2rad(spineData.midFlexion      || 0) * 0.6;
-      spine1.rotation.z = init.z - deg2rad(spineData.midLateralBend  || 0) * 0.6;
-      spine1.rotation.y = init.y + deg2rad(spineData.midRotation     || 0) * 0.6;
+    if (spine1) {
+      const qSpine1 = new THREE.Quaternion()
+        .setFromAxisAngle(new THREE.Vector3(0, 1, 0), deg2rad(spineData.midRotation || 0) * 0.6)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), deg2rad(spineData.midFlexion || 0) * 0.6))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, -1), deg2rad(spineData.midLateralBend || 0) * 0.6));
+      applyCharSpaceRotation(spine1, qSpine1);
     }
     const neck = getBone('Neck') || getBone('Head');
-    if (neck && initialRotations[neck.name]) {
-      const init = initialRotations[neck.name];
-      neck.rotation.x = init.x + deg2rad(spineData.neckFlexion      || 0);
-      neck.rotation.z = init.z - deg2rad(spineData.neckLateralBend  || 0);
-      neck.rotation.y = init.y + deg2rad(spineData.neckRotation     || 0);
+    if (neck) {
+      const qNeck = new THREE.Quaternion()
+        .setFromAxisAngle(new THREE.Vector3(0, 1, 0), deg2rad(spineData.neckRotation || 0))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), deg2rad(spineData.neckFlexion || 0)))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, -1), deg2rad(spineData.neckLateralBend || 0)));
+      applyCharSpaceRotation(neck, qNeck);
     }
 
-    // ── 2. LEFT ARM ──
+    // ── 2. LEFT ARM (Character-space ball-and-socket shoulder + calibrated elbow hinge) ──
     const lArmData = pose.leftArm || {};
     const lArm = getBone('LeftArm');
-    if (lArm && initialRotations[lArm.name] && cal.lArm) {
-      lArm.rotation.copy(initialRotations[lArm.name]);
+    if (lArm && cal.lArm) {
       const abdRad  = deg2rad(lArmData.shoulderAbduction || 0);
-      const flexRad = deg2rad(lArmData.shoulderFlexion   || 0);
-      const rotRad  = deg2rad(lArmData.shoulderRotation  || 0);
+      const flexRad = deg2rad(lArmData.shoulderFlexion || 0);
+      const rotRad  = deg2rad(lArmData.shoulderRotation || 0);
 
-      // Abduction: start from rest, drop by hangDrop (natural hang), then elevate by abdRad
-      lArm.rotation[cal.lArm.abdAxis] += cal.lArm.abdSign * (abdRad - cal.lArm.hangDrop);
-      lArm.rotation[cal.lArm.flexAxis] += cal.lArm.flexSign * flexRad;
-      lArm.rotation.y += rotRad;
+      const qArm = new THREE.Quaternion()
+        .setFromAxisAngle(new THREE.Vector3(-1, 0, 0), flexRad)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), abdRad - cal.lArm.hangDrop))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotRad));
+      applyCharSpaceRotation(lArm, qArm);
     }
 
     const lForeArm = getBone('LeftForeArm');
@@ -807,7 +869,7 @@
     if (lHand && initialRotations[lHand.name]) {
       const init = initialRotations[lHand.name];
       const hd = lArmData.hand || {};
-      lHand.rotation.x = init.x - deg2rad(hd.wristFlexion   || 0);
+      lHand.rotation.x = init.x - deg2rad(hd.wristFlexion || 0);
       lHand.rotation.z = init.z + deg2rad(hd.wristDeviation || 0);
       applyFingers('Left', hd);
     }
@@ -815,15 +877,16 @@
     // ── 3. RIGHT ARM ──
     const rArmData = pose.rightArm || {};
     const rArm = getBone('RightArm');
-    if (rArm && initialRotations[rArm.name] && cal.rArm) {
-      rArm.rotation.copy(initialRotations[rArm.name]);
+    if (rArm && cal.rArm) {
       const abdRad  = deg2rad(rArmData.shoulderAbduction || 0);
-      const flexRad = deg2rad(rArmData.shoulderFlexion   || 0);
-      const rotRad  = deg2rad(rArmData.shoulderRotation  || 0);
+      const flexRad = deg2rad(rArmData.shoulderFlexion || 0);
+      const rotRad  = deg2rad(rArmData.shoulderRotation || 0);
 
-      rArm.rotation[cal.rArm.abdAxis] += cal.rArm.abdSign * (abdRad - cal.rArm.hangDrop);
-      rArm.rotation[cal.rArm.flexAxis] += cal.rArm.flexSign * flexRad;
-      rArm.rotation.y -= rotRad;
+      const qArm = new THREE.Quaternion()
+        .setFromAxisAngle(new THREE.Vector3(-1, 0, 0), flexRad)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, -1), abdRad - cal.rArm.hangDrop))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, -1, 0), rotRad));
+      applyCharSpaceRotation(rArm, qArm);
     }
 
     const rForeArm = getBone('RightForeArm');
@@ -839,80 +902,109 @@
     if (rHand && initialRotations[rHand.name]) {
       const init = initialRotations[rHand.name];
       const hd = rArmData.hand || {};
-      rHand.rotation.x = init.x + deg2rad(hd.wristFlexion   || 0);
+      rHand.rotation.x = init.x + deg2rad(hd.wristFlexion || 0);
       rHand.rotation.z = init.z - deg2rad(hd.wristDeviation || 0);
       applyFingers('Right', hd);
     }
 
     // ── 4. LEFT LEG ──
     const lUpLeg = getBone('LeftUpLeg');
-    if (lUpLeg && initialRotations[lUpLeg.name] && cal.lHip) {
-      lUpLeg.rotation.copy(initialRotations[lUpLeg.name]);
-      const hipFlexRad = deg2rad(lLegData.hipFlexion   || 0);
+    if (lUpLeg) {
+      const hipFlexRad = deg2rad(lLegData.hipFlexion || 0);
       const hipAbdRad  = deg2rad(lLegData.hipAbduction || 0);
-      const hipRotRad  = deg2rad(lLegData.hipRotation  || 0);
-      lUpLeg.rotation[cal.lHip.flexAxis] += cal.lHip.flexSign * hipFlexRad;
-      lUpLeg.rotation[cal.lHip.abdAxis]  += cal.lHip.abdSign  * hipAbdRad;
-      lUpLeg.rotation.y += hipRotRad;
+      const hipRotRad  = deg2rad(lLegData.hipRotation || 0);
+      const qHip = new THREE.Quaternion()
+        .setFromAxisAngle(new THREE.Vector3(-1, 0, 0), hipFlexRad)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), hipAbdRad))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), hipRotRad));
+      applyCharSpaceRotation(lUpLeg, qHip);
     }
 
     const lLeg = getBone('LeftLeg');
     if (lLeg && initialRotations[lLeg.name] && cal.lKnee) {
       lLeg.rotation.copy(initialRotations[lLeg.name]);
-      const kneeRad = deg2rad(lLegData.kneeFlexion || 0);
-      lLeg.rotation[cal.lKnee.axis] += cal.lKnee.sign * kneeRad;
+      lLeg.rotation[cal.lKnee.axis] += cal.lKnee.sign * deg2rad(lLegData.kneeFlexion || 0);
     }
 
     const lFootB = getBone('LeftFoot');
     if (lFootB && initialRotations[lFootB.name] && cal.lAnkle) {
       lFootB.rotation.copy(initialRotations[lFootB.name]);
-      const ankleRad = deg2rad(lLegData.ankleFlexion || 0);
-      lFootB.rotation[cal.lAnkle.axis] += cal.lAnkle.sign * ankleRad;
+      lFootB.rotation[cal.lAnkle.axis] += cal.lAnkle.sign * deg2rad(lLegData.ankleFlexion || 0);
       lFootB.rotation.z += deg2rad(lLegData.footRotation || 0);
     }
 
     // ── 5. RIGHT LEG ──
     const rUpLeg = getBone('RightUpLeg');
-    if (rUpLeg && initialRotations[rUpLeg.name] && cal.rHip) {
-      rUpLeg.rotation.copy(initialRotations[rUpLeg.name]);
-      const hipFlexRad = deg2rad(rLegData.hipFlexion   || 0);
+    if (rUpLeg) {
+      const hipFlexRad = deg2rad(rLegData.hipFlexion || 0);
       const hipAbdRad  = deg2rad(rLegData.hipAbduction || 0);
-      const hipRotRad  = deg2rad(rLegData.hipRotation  || 0);
-      rUpLeg.rotation[cal.rHip.flexAxis] += cal.rHip.flexSign * hipFlexRad;
-      rUpLeg.rotation[cal.rHip.abdAxis]  += cal.rHip.abdSign  * hipAbdRad;
-      rUpLeg.rotation.y -= hipRotRad;
+      const hipRotRad  = deg2rad(rLegData.hipRotation || 0);
+      const qHip = new THREE.Quaternion()
+        .setFromAxisAngle(new THREE.Vector3(-1, 0, 0), hipFlexRad)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, -1), hipAbdRad))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, -1, 0), hipRotRad));
+      applyCharSpaceRotation(rUpLeg, qHip);
     }
 
     const rLeg = getBone('RightLeg');
     if (rLeg && initialRotations[rLeg.name] && cal.rKnee) {
       rLeg.rotation.copy(initialRotations[rLeg.name]);
-      const kneeRad = deg2rad(rLegData.kneeFlexion || 0);
-      rLeg.rotation[cal.rKnee.axis] += cal.rKnee.sign * kneeRad;
+      rLeg.rotation[cal.rKnee.axis] += cal.rKnee.sign * deg2rad(rLegData.kneeFlexion || 0);
     }
 
     const rFootB = getBone('RightFoot');
     if (rFootB && initialRotations[rFootB.name] && cal.rAnkle) {
       rFootB.rotation.copy(initialRotations[rFootB.name]);
-      const ankleRad = deg2rad(rLegData.ankleFlexion || 0);
-      rFootB.rotation[cal.rAnkle.axis] += cal.rAnkle.sign * ankleRad;
+      rFootB.rotation[cal.rAnkle.axis] += cal.rAnkle.sign * deg2rad(rLegData.ankleFlexion || 0);
       rFootB.rotation.z -= deg2rad(rLegData.footRotation || 0);
     }
+
+    // ── 6. EXACT WORLD-SPACE FLOOR GROUNDING (PREVENTS SQUAT SINKING OR FLOATING) ──
+    modelRoot.updateMatrixWorld(true);
+    let minDeltaY = Infinity;
+    const tmpPos = new THREE.Vector3();
+    for (const key of ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase']) {
+      const b = getBone(key);
+      if (b && restFootYs[key] !== undefined) {
+        b.getWorldPosition(tmpPos);
+        const delta = tmpPos.y - restFootYs[key];
+        if (delta < minDeltaY) minDeltaY = delta;
+      }
+    }
+    if (minDeltaY !== Infinity) {
+      modelRoot.position.y = restModelRootPos.y - minDeltaY;
+    }
+
+    // Subtle squat balance shift backward so center of mass stays over ankles
+    const minKnee = Math.min(lLegData.kneeFlexion || 0, rLegData.kneeFlexion || 0);
+    if (minKnee > 10) {
+      modelRoot.position.z = restModelRootPos.z - Math.sin(deg2rad(Math.min(minKnee, 110)) * 0.5) * 0.14;
+    }
+    modelRoot.updateMatrixWorld(true);
   }
 
   function applyFingers(side, handData) {
+    const fingerCal = side === 'Left' ? cal.lFingers : cal.rFingers;
+    const thumbCal = side === 'Left' ? cal.lThumb : cal.rThumb;
+
     const fingerNames = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
     for (const fName of fingerNames) {
       const fData = handData[fName.toLowerCase()];
       if (!fData) continue;
+      const isThumb = fName === 'Thumb';
+      const activeCal = isThumb ? thumbCal : fingerCal;
+      const ax = (activeCal && activeCal.axis) ? activeCal.axis : 'z';
+      const sign = (activeCal && activeCal.sign !== undefined) ? activeCal.sign : (side === 'Left' ? -1 : 1);
+
       const mcp = fData.mcpFlexion || 0;
       const pip = fData.pipFlexion || 0;
       const dip = fData.dipFlexion || 0;
       const b1 = getBone(`${side}Hand${fName}1`) || getBone(`${side}Hand${fName}`);
-      if (b1 && initialRotations[b1.name]) b1.rotation.z = initialRotations[b1.name].z + (side === 'Left' ? -1 : 1) * deg2rad(mcp);
+      if (b1 && initialRotations[b1.name]) b1.rotation[ax] = initialRotations[b1.name][ax] + sign * deg2rad(mcp);
       const b2 = getBone(`${side}Hand${fName}2`);
-      if (b2 && initialRotations[b2.name]) b2.rotation.z = initialRotations[b2.name].z + (side === 'Left' ? -1 : 1) * deg2rad(pip);
+      if (b2 && initialRotations[b2.name]) b2.rotation[ax] = initialRotations[b2.name][ax] + sign * deg2rad(pip);
       const b3 = getBone(`${side}Hand${fName}3`);
-      if (b3 && initialRotations[b3.name]) b3.rotation.z = initialRotations[b3.name].z + (side === 'Left' ? -1 : 1) * deg2rad(dip);
+      if (b3 && initialRotations[b3.name]) b3.rotation[ax] = initialRotations[b3.name][ax] + sign * deg2rad(dip);
     }
   }
 
@@ -936,6 +1028,8 @@
       }
     }
     applyRigProfile(p);
+    cacheRestWorldTransforms();
+    calibrateFingers();
     validateModelRig();
     if (currentPose) applyPose(currentPose);
     else applyNeutralStance();
@@ -1000,8 +1094,8 @@
 
   window.reset3DCamera = function () {
     if (controls && camera) {
-      camera.position.set(0, 1.3, 2.6);
-      controls.target.set(0, 1.0, 0);
+      camera.position.set(DEFAULT_CAM_POS.x, DEFAULT_CAM_POS.y, DEFAULT_CAM_POS.z);
+      controls.target.set(DEFAULT_CAM_TARGET.x, DEFAULT_CAM_TARGET.y, DEFAULT_CAM_TARGET.z);
       controls.update();
     }
   };

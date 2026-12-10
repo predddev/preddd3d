@@ -35,16 +35,16 @@
       "abductionAxis": "z",
       "abductionSign": -1,
       "flexionAxis": "x",
-      "flexionSign": 1,
-      "restElevationDeg": 90.0,
+      "flexionSign": -1,
+      "restElevationDeg": 89.8,
       "targetNeutralHangDeg": 10.0
     },
     "rightArm": {
       "abductionAxis": "z",
       "abductionSign": -1,
       "flexionAxis": "x",
-      "flexionSign": -1,
-      "restElevationDeg": 90.0,
+      "flexionSign": 1,
+      "restElevationDeg": 89.8,
       "targetNeutralHangDeg": 10.0
     },
     "leftElbow": {
@@ -57,31 +57,31 @@
     },
     "leftHip": {
       "flexionAxis": "x",
-      "flexionSign": 1,
-      "abductionAxis": "z",
-      "abductionSign": 1
-    },
-    "rightHip": {
-      "flexionAxis": "x",
-      "flexionSign": 1,
+      "flexionSign": -1,
       "abductionAxis": "z",
       "abductionSign": -1
     },
+    "rightHip": {
+      "flexionAxis": "x",
+      "flexionSign": -1,
+      "abductionAxis": "z",
+      "abductionSign": 1
+    },
     "leftKnee": {
       "axis": "x",
-      "sign": -1
+      "sign": 1
     },
     "rightKnee": {
       "axis": "x",
-      "sign": -1
+      "sign": 1
     },
     "leftAnkle": {
       "axis": "x",
-      "sign": 1
+      "sign": -1
     },
     "rightAnkle": {
       "axis": "x",
-      "sign": 1
+      "sign": -1
     }
   }
 }

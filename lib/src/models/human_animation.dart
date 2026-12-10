@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'animation_keyframe.dart';
 import 'human_pose.dart';
 
 /// Describes a timed sequence of [HumanPose]s to be played back by
-/// [HumanController.playAnimation].
+/// [HumanController.playAnimation] or loaded dynamically from JSON via
+/// [HumanAnimation.fromJsonString].
 ///
 /// ## Example — a simple wave animation
 /// ```dart
@@ -70,4 +72,57 @@ class HumanAnimation {
 
     return keyframes.last.pose;
   }
+
+  /// Parses a [HumanAnimation] from a JSON map.
+  ///
+  /// Expected schema:
+  /// ```json
+  /// {
+  ///   "name": "Squats",
+  ///   "durationMs": 1800,
+  ///   "looping": true,
+  ///   "keyframes": [
+  ///     { "time": 0.0, "curve": "easeInOut", "pose": { ... } }
+  ///   ]
+  /// }
+  /// ```
+  factory HumanAnimation.fromJson(Map<String, dynamic> json) {
+    final durationMs = (json['durationMs'] as num?)?.toInt() ??
+        (json['duration'] as num?)?.toInt() ??
+        1000;
+    final rawKeyframes = json['keyframes'] as List<dynamic>? ?? const [];
+    final parsedKeyframes = rawKeyframes
+        .whereType<Map<String, dynamic>>()
+        .map(AnimationKeyframe.fromJson)
+        .toList();
+
+    return HumanAnimation(
+      name: json['name']?.toString(),
+      duration: Duration(milliseconds: durationMs < 0 ? 0 : durationMs),
+      looping: json['looping'] as bool? ?? false,
+      keyframes: parsedKeyframes,
+    );
+  }
+
+  /// Parses a [HumanAnimation] from a JSON string.
+  factory HumanAnimation.fromJsonString(String jsonStr) {
+    final decoded = jsonDecode(jsonStr);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Expected a JSON object for HumanAnimation.');
+    }
+    return HumanAnimation.fromJson(decoded);
+  }
+
+  /// Serializes this animation to a JSON map.
+  Map<String, dynamic> toJson() => {
+        if (name != null) 'name': name,
+        'durationMs': duration.inMilliseconds,
+        'looping': looping,
+        'keyframes': keyframes.map((k) => k.toJson()).toList(),
+      };
+
+  /// Serializes this animation to a JSON string.
+  String toJsonString({bool pretty = true}) => pretty
+      ? const JsonEncoder.withIndent('  ').convert(toJson())
+      : jsonEncode(toJson());
 }

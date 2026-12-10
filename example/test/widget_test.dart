@@ -1,33 +1,29 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:predd3d_example/main.dart';
-import 'package:predd3d/predd3d.dart';
 
 void main() {
-  testWidgets('Example app launches and navigates tabs', (tester) async {
+  testWidgets('Exercise Studio launches, plays JSON workout, and opens JSON tab', (tester) async {
     await tester.pumpWidget(const Predd3dExampleApp());
-    expect(find.text('3D Humanoid & Skeleton Engine'), findsOneWidget);
+    await tester.pump();
 
-    // Initial tab: 3D Dressed Humanoid
-    expect(find.byType(HumanModel), findsWidgets);
+    expect(find.text('predd3d'), findsOneWidget);
+    expect(find.text('Workouts'), findsOneWidget);
+    expect(find.text('Motion JSON'), findsOneWidget);
+    expect(find.text('Jumping Jacks'), findsOneWidget);
 
-    // Fingers & Hands (3 Joints) tab
-    await tester.tap(find.text('Fingers & Hands (3 Joints)'));
-    await tester.pumpAndSettle();
-    expect(find.byType(HumanModel), findsWidgets);
+    // Tap Jumping Jacks workout card to start JSON motion
+    await tester.tap(find.text('Jumping Jacks'));
+    await tester.pump();
+    expect(find.text('Stop'), findsOneWidget);
 
-    // Poses tab
-    await tester.tap(find.text('Poses'));
-    await tester.pumpAndSettle();
-    expect(find.byType(HumanModel), findsWidgets);
+    // Switch to Motion JSON tab
+    await tester.tap(find.text('Motion JSON'));
+    await tester.pump();
+    expect(find.text('Run JSON Motion'), findsOneWidget);
 
-    // Animations tab
-    await tester.tap(find.text('Animations'), warnIfMissed: false);
-    await tester.pumpAndSettle();
-    expect(find.byType(HumanModel), findsWidgets);
-
-    // Joint Sliders tab
-    await tester.tap(find.text('Joint Sliders'), warnIfMissed: false);
-    await tester.pumpAndSettle();
-    expect(find.byType(HumanModel), findsWidgets);
+    // Stop playback
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    expect(find.text('Play'), findsOneWidget);
   });
 }

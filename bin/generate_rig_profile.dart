@@ -3,15 +3,15 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// CLI Tool to generate an editable Rig Profile for any humanoid .glb model.
+/// CLI Tool to generate an editable Rig Profile for any humanoid `.glb` model.
 ///
 /// Has ZERO external dependencies (uses standard Dart SDK only).
 ///
 /// Usage:
-///   dart run bin/generate_rig_profile.dart <path/to/model.glb> [output/path/rig_profile.json]
+///   `dart run bin/generate_rig_profile.dart <path/to/model.glb> [output/path/rig_profile.json]`
 ///
 /// Example:
-///   dart run bin/generate_rig_profile.dart example/assets/models/human_male.glb
+///   `dart run bin/generate_rig_profile.dart example/assets/models/human_male.glb`
 void main(List<String> args) {
   if (args.isEmpty) {
     stdout.writeln('===============================================================');
@@ -56,6 +56,7 @@ class Vec3 {
 
   Vec3 operator -(Vec3 other) => Vec3(x - other.x, y - other.y, z - other.z);
   Vec3 operator +(Vec3 other) => Vec3(x + other.x, y + other.y, z + other.z);
+  double dot(Vec3 other) => x * other.x + y * other.y + z * other.z;
   double length() => math.sqrt(x * x + y * y + z * z);
 }
 
@@ -69,31 +70,31 @@ class Mat4 {
     storage[15] = 1.0;
   }
 
-  void setFromTranslationRotation(Vec3 t, List<double> q) {
-    final x = q[0], y = q[1], z = q[2], w = q[3];
-    final x2 = x + x, y2 = y + y, z2 = z + z;
-    final xx = x * x2, xy = x * y2, xz = x * z2;
-    final yy = y * y2, yz = y * z2, zz = z * z2;
-    final wx = w * x2, wy = w * y2, wz = w * z2;
+  void setFromTRS(Vec3 t, List<double> eulerXYZ, Vec3 s) {
+    final cx = math.cos(eulerXYZ[0]), sx = math.sin(eulerXYZ[0]);
+    final cy = math.cos(eulerXYZ[1]), sy = math.sin(eulerXYZ[1]);
+    final cz = math.cos(eulerXYZ[2]), sz = math.sin(eulerXYZ[2]);
 
-    storage[0] = 1.0 - (yy + zz);
-    storage[1] = xy + wz;
-    storage[2] = xz - wy;
-    storage[3] = 0.0;
+    final ae = cx * cz, af = cx * sz, be = sx * cz, bf = sx * sz;
 
-    storage[4] = xy - wz;
-    storage[5] = 1.0 - (xx + zz);
-    storage[6] = yz + wx;
-    storage[7] = 0.0;
-
-    storage[8] = xz + wy;
-    storage[9] = yz - wx;
-    storage[10] = 1.0 - (xx + yy);
-    storage[11] = 0.0;
-
+    storage[0] = (cy * cz) * s.x;
+    storage[4] = (-cy * sz) * s.y;
+    storage[8] = sy * s.z;
     storage[12] = t.x;
+
+    storage[1] = (af + be * sy) * s.x;
+    storage[5] = (ae - bf * sy) * s.y;
+    storage[9] = (-sx * cy) * s.z;
     storage[13] = t.y;
+
+    storage[2] = (bf - ae * sy) * s.x;
+    storage[6] = (be + af * sy) * s.y;
+    storage[10] = (cx * cy) * s.z;
     storage[14] = t.z;
+
+    storage[3] = 0.0;
+    storage[7] = 0.0;
+    storage[11] = 0.0;
     storage[15] = 1.0;
   }
 
@@ -123,7 +124,7 @@ class Mat4 {
 
     final b12 = b.storage[12], b13 = b.storage[13], b14 = b.storage[14], b15 = b.storage[15];
     storage[12] = b12 * a00 + b13 * a10 + b14 * a20 + b15 * a30;
-    storage[13] = b12 * a01 + b13 * a11 + b14 * a21 + b13 * a31; // note: b15 * a31
+    storage[13] = b12 * a01 + b13 * a11 + b14 * a21 + b15 * a31;
     storage[14] = b12 * a02 + b13 * a12 + b14 * a22 + b15 * a32;
     storage[15] = b12 * a03 + b13 * a13 + b14 * a23 + b15 * a33;
   }
@@ -131,22 +132,207 @@ class Mat4 {
   Vec3 getTranslation() => Vec3(storage[12], storage[13], storage[14]);
 }
 
-Map<String, dynamic> analyzeGlbRig(File file) {
+List<double> _quatToEulerXYZ(List<double> q) {
+  final x = q[0], y = q[1], z = q[2], w = q[3];
+  final x2 = x + x, y2 = y + y, z2 = z + z;
+  final xx = x * x2, xy = x * y2, xz = x * z2;
+  final yy = y * y2, yz = y * z2, zz = z * z2;
+  final wx = w * x2, wy = w * y2, wz = w * z2;
+
+  final m11 = 1.0 - (yy + zz);
+  final m12 = xy - wz;
+  final m13 = xz + wy;
+  final m22 = 1.0 - (xx + zz);
+  final m23 = yz - wx;
+  final m32 = yz + wx;
+  final m33 = 1.0 - (xx + yy);
+
+  final ey = math.asin(m13.clamp(-1.0, 1.0));
+  double ex, ez;
+  if (m13.abs() < 0.9999999) {
+    ex = math.atan2(-m23, m33);
+    ez = math.atan2(-m12, m11);
+  } else {
+    ex = math.atan2(m32, m22);
+    ez = 0.0;
+  }
+  return [ex, ey, ez];
+}
+
+Map<String, dynamic> parseGlbJson(File file) {
   final bytes = file.readAsBytesSync();
   if (bytes.length < 20) {
-    throw Exception('Invalid GLB file (too short)');
+    throw Exception('Invalid GLB file (too short: ${bytes.length} bytes)');
   }
 
   final magic = bytes.buffer.asByteData().getUint32(0, Endian.little);
-  if (magic != 0x46546C67) { // "glTF"
-    throw Exception('Not a valid binary glTF file');
+  if (magic != 0x46546C67) {
+    throw Exception('Not a valid binary glTF (.glb) file');
   }
 
   final jsonLength = bytes.buffer.asByteData().getUint32(12, Endian.little);
+  if (20 + jsonLength > bytes.length) {
+    throw Exception('Corrupted GLB header (JSON chunk exceeds file length)');
+  }
   final jsonBytes = bytes.sublist(20, 20 + jsonLength);
-  final gltfJson = jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
+  return jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
+}
+
+const List<String> requiredHumanoidBones = [
+  'Hips',
+  'Spine',
+  'Neck',
+  'Head',
+  'LeftArm',
+  'LeftForeArm',
+  'LeftHand',
+  'RightArm',
+  'RightForeArm',
+  'RightHand',
+  'LeftUpLeg',
+  'LeftLeg',
+  'LeftFoot',
+  'RightUpLeg',
+  'RightLeg',
+  'RightFoot',
+];
+
+const List<String> optionalHumanoidBones = [
+  'Spine1',
+  'LeftToeBase',
+  'RightToeBase',
+];
+
+Map<String, dynamic> checkGlbRig(File file) {
+  final errors = <String>[];
+  final warnings = <String>[];
+
+  late final Map<String, dynamic> gltfJson;
+  try {
+    gltfJson = parseGlbJson(file);
+  } catch (e) {
+    return {
+      'accepted': false,
+      'file': file.path,
+      'errors': [e.toString()],
+      'warnings': warnings,
+      'requiredMapped': 0,
+      'requiredTotal': requiredHumanoidBones.length,
+      'missingRequiredBones': List<String>.from(requiredHumanoidBones),
+    };
+  }
 
   final nodes = (gltfJson['nodes'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+  final skins = (gltfJson['skins'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+  final meshes = (gltfJson['meshes'] as List<dynamic>? ?? []);
+
+  if (nodes.isEmpty) {
+    errors.add('GLB contains no scene nodes.');
+  }
+  if (meshes.isEmpty) {
+    errors.add('GLB contains no 3D meshes.');
+  }
+  if (skins.isEmpty) {
+    errors.add('GLB has no skeletal skin ("skins" is empty). Export with armature/skinning enabled.');
+  }
+
+  int totalJoints = 0;
+  for (final s in skins) {
+    totalJoints += (s['joints'] as List<dynamic>? ?? []).length;
+  }
+  if (skins.isNotEmpty && totalJoints == 0) {
+    errors.add('GLB skin defines 0 bone joints.');
+  }
+
+  final profile = analyzeGlbRig(file, gltfJson: gltfJson);
+  final meta = profile['metadata'] as Map<String, dynamic>;
+  final mapped = (profile['boneNameMapping'] as Map<String, dynamic>).cast<String, String>();
+
+  final missingRequired = requiredHumanoidBones.where((b) => !mapped.containsKey(b)).toList();
+  final missingOptional = optionalHumanoidBones.where((b) => !mapped.containsKey(b)).toList();
+
+  if (missingRequired.isNotEmpty) {
+    errors.add('Missing ${missingRequired.length} required humanoid bones: ${missingRequired.join(', ')}');
+  }
+  if (missingOptional.contains('LeftToeBase') || missingOptional.contains('RightToeBase')) {
+    warnings.add('Toe bones missing (${missingOptional.join(', ')}); forward direction auto-detection may default to +Z.');
+  }
+
+  // Check optional 10 finger groups
+  final nodeNamesLower = nodes.map((n) => (n['name'] as String? ?? '').toLowerCase()).toSet();
+  int fingerGroupsMapped = 0;
+  for (final side in ['left', 'right']) {
+    for (final finger in ['thumb', 'index', 'middle', 'ring', 'pinky']) {
+      final canonical = '${side}hand${finger}1';
+      final shortCanonical = '${side}hand$finger';
+      final found = nodeNamesLower.any(
+        (n) => n == canonical || n.endsWith(':$canonical') || n == shortCanonical || n.endsWith(':$shortCanonical'),
+      );
+      if (found) fingerGroupsMapped++;
+    }
+  }
+  if (fingerGroupsMapped == 0) {
+    warnings.add('No finger bones detected; HandPose curl animations will have no effect.');
+  } else if (fingerGroupsMapped < 10) {
+    warnings.add('Partial finger rig detected ($fingerGroupsMapped/10 finger groups).');
+  }
+
+  // Check companion <model>_rig.json if present
+  final rigJsonPath = file.path.replaceAll(RegExp(r'\.glb$', caseSensitive: false), '_rig.json');
+  final rigJsonFile = File(rigJsonPath);
+  bool hasCompanionProfile = rigJsonFile.existsSync();
+  bool? companionProfileValid;
+  if (hasCompanionProfile) {
+    try {
+      final raw = jsonDecode(rigJsonFile.readAsStringSync()) as Map<String, dynamic>;
+      final boneMap = (raw['boneNameMapping'] as Map<String, dynamic>?) ?? {};
+      final kinematics = raw['kinematics'] as Map<String, dynamic>?;
+      if (boneMap.isEmpty || kinematics == null) {
+        companionProfileValid = false;
+        errors.add('Companion rig profile ($rigJsonPath) is missing "boneNameMapping" or "kinematics".');
+      } else {
+        final nodeNames = nodes.map((n) => n['name'] as String? ?? '').toSet();
+        final stale = boneMap.values.where((v) => !nodeNames.contains(v.toString())).toList();
+        if (stale.isNotEmpty) {
+          companionProfileValid = false;
+          errors.add('Companion rig profile references bones not found in GLB: ${stale.join(', ')}');
+        } else {
+          companionProfileValid = true;
+        }
+      }
+    } catch (e) {
+      companionProfileValid = false;
+      errors.add('Companion rig profile ($rigJsonPath) is invalid JSON: $e');
+    }
+  } else {
+    warnings.add('No companion _rig.json found ($rigJsonPath). Run "dart run predd3d rig ${file.path}" to generate one.');
+  }
+
+  final accepted = errors.isEmpty;
+  return {
+    'accepted': accepted,
+    'file': file.path,
+    'rigType': meta['detectedRigType'],
+    'skinCount': skins.length,
+    'jointCount': totalJoints,
+    'requiredMapped': requiredHumanoidBones.length - missingRequired.length,
+    'requiredTotal': requiredHumanoidBones.length,
+    'missingRequiredBones': missingRequired,
+    'missingOptionalBones': missingOptional,
+    'fingerGroupsMapped': fingerGroupsMapped,
+    'fingerGroupsTotal': 10,
+    'companionProfilePath': hasCompanionProfile ? rigJsonPath : null,
+    'companionProfileValid': companionProfileValid,
+    'errors': errors,
+    'warnings': warnings,
+    'profile': profile,
+  };
+}
+
+Map<String, dynamic> analyzeGlbRig(File file, {Map<String, dynamic>? gltfJson}) {
+  final parsed = gltfJson ?? parseGlbJson(file);
+
+  final nodes = (parsed['nodes'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
 
   // Build parent mapping
   final parentMap = <int, int>{};
@@ -159,22 +345,36 @@ Map<String, dynamic> analyzeGlbRig(File file) {
     }
   }
 
-  Mat4 getLocalMatrix(int idx) {
-    final n = nodes[idx];
-    final m = Mat4();
+  // Mutable Euler XYZ per node so we can probe joint axes accurately
+  final nodeTranslations = <Vec3>[];
+  final nodeEulers = <List<double>>[];
+  final nodeScales = <Vec3>[];
+  for (final n in nodes) {
     final t = n['translation'] as List<dynamic>?;
     final r = n['rotation'] as List<dynamic>?;
-
-    final translation = t != null
-        ? Vec3((t[0] as num).toDouble(), (t[1] as num).toDouble(), (t[2] as num).toDouble())
-        : Vec3.zero;
-    final quaternion = r != null
-        ? [(r[0] as num).toDouble(), (r[1] as num).toDouble(), (r[2] as num).toDouble(), (r[3] as num).toDouble()]
+    final s = n['scale'] as List<dynamic>?;
+    nodeTranslations.add(
+      t != null
+          ? Vec3((t[0] as num).toDouble(), (t[1] as num).toDouble(), (t[2] as num).toDouble())
+          : Vec3.zero,
+    );
+    final q = r != null
+        ? [
+            (r[0] as num).toDouble(),
+            (r[1] as num).toDouble(),
+            (r[2] as num).toDouble(),
+            (r[3] as num).toDouble(),
+          ]
         : [0.0, 0.0, 0.0, 1.0];
-
-    m.setFromTranslationRotation(translation, quaternion);
-    return m;
+    nodeEulers.add(_quatToEulerXYZ(q));
+    nodeScales.add(
+      s != null
+          ? Vec3((s[0] as num).toDouble(), (s[1] as num).toDouble(), (s[2] as num).toDouble())
+          : const Vec3(1, 1, 1),
+    );
   }
+
+  double rootRotY = 0.0;
 
   Vec3 getWorldPos(int targetIdx) {
     int? cur = targetIdx;
@@ -184,8 +384,13 @@ Map<String, dynamic> analyzeGlbRig(File file) {
       cur = parentMap[cur];
     }
     final m = Mat4();
+    if (rootRotY != 0.0) {
+      final rootMat = Mat4()..setFromTRS(Vec3.zero, [0.0, rootRotY, 0.0], const Vec3(1, 1, 1));
+      m.multiply(rootMat);
+    }
     for (final c in chain) {
-      m.multiply(getLocalMatrix(c));
+      final local = Mat4()..setFromTRS(nodeTranslations[c], nodeEulers[c], nodeScales[c]);
+      m.multiply(local);
     }
     return m.getTranslation();
   }
@@ -220,7 +425,7 @@ Map<String, dynamic> analyzeGlbRig(File file) {
     }
     for (int i = 0; i < nodes.length; i++) {
       final name = (nodes[i]['name'] as String? ?? '').toLowerCase();
-      if (name.endsWith(':' + canonical.toLowerCase()) || name.endsWith('_' + canonical.toLowerCase())) {
+      if (name.endsWith(':${canonical.toLowerCase()}') || name.endsWith('_${canonical.toLowerCase()}')) {
         return i;
       }
     }
@@ -235,7 +440,7 @@ Map<String, dynamic> analyzeGlbRig(File file) {
     }
   }
 
-  // Detect model forward heading
+  // Detect model forward heading and orient root facing +Z before probing axes
   final lFootIdx = findNodeIndex('LeftFoot');
   final lToeIdx = findNodeIndex('LeftToeBase');
   String forwardDirection = '+Z';
@@ -244,29 +449,164 @@ Map<String, dynamic> analyzeGlbRig(File file) {
     final tPos = getWorldPos(lToeIdx);
     if (tPos.z < fPos.z) {
       forwardDirection = '-Z';
+      rootRotY = math.pi;
     }
   }
 
-  // Measure rest-pose arm angles
-  final lArmIdx = findNodeIndex('LeftArm');
-  final lHandIdx = findNodeIndex('LeftHand') ?? findNodeIndex('LeftForeArm');
-  double leftArmRestDeg = 80.0;
-  if (lArmIdx != null && lHandIdx != null) {
-    final aPos = getWorldPos(lArmIdx);
-    final hPos = getWorldPos(lHandIdx);
-    final dir = hPos - aPos;
-    leftArmRestDeg = math.atan2(dir.x.abs(), math.max(-dir.y, 0.001)) * 180.0 / math.pi;
+  const delta = 0.15;
+  Vec3 probeAxis(int boneIdx, int downstreamIdx, int axisIdx) {
+    final before = getWorldPos(downstreamIdx);
+    nodeEulers[boneIdx][axisIdx] += delta;
+    final after = getWorldPos(downstreamIdx);
+    nodeEulers[boneIdx][axisIdx] -= delta;
+    return after - before;
   }
 
-  final rArmIdx = findNodeIndex('RightArm');
-  final rHandIdx = findNodeIndex('RightHand') ?? findNodeIndex('RightForeArm');
-  double rightArmRestDeg = 80.0;
-  if (rArmIdx != null && rHandIdx != null) {
-    final aPos = getWorldPos(rArmIdx);
-    final hPos = getWorldPos(rHandIdx);
-    final dir = hPos - aPos;
-    rightArmRestDeg = math.atan2(dir.x.abs(), math.max(-dir.y, 0.001)) * 180.0 / math.pi;
+  Map<String, dynamic> probeBestAxis(int boneIdx, int downstreamIdx, Vec3 targetDir) {
+    const names = ['x', 'y', 'z'];
+    var bestAx = 'x';
+    var bestSign = 1;
+    var bestDot = -1.0;
+    for (int ax = 0; ax < 3; ax++) {
+      final d = probeAxis(boneIdx, downstreamIdx, ax);
+      final dot = d.dot(targetDir);
+      if (dot.abs() > bestDot) {
+        bestDot = dot.abs();
+        bestAx = names[ax];
+        bestSign = dot >= 0 ? 1 : -1;
+      }
+    }
+    return {'axis': bestAx, 'sign': bestSign};
   }
+
+  Map<String, dynamic> probeArm(int? armIdx, int? foreArmIdx, int? handIdx) {
+    if (armIdx == null || (foreArmIdx == null && handIdx == null)) {
+      return {
+        'abductionAxis': 'x',
+        'abductionSign': -1,
+        'flexionAxis': 'z',
+        'flexionSign': 1,
+        'restElevationDeg': 45.0,
+        'targetNeutralHangDeg': 10.0,
+      };
+    }
+    final endIdx = handIdx ?? foreArmIdx!;
+    final upperEndIdx = foreArmIdx ?? endIdx;
+    final aPos = getWorldPos(armIdx);
+    final uPos = getWorldPos(upperEndIdx);
+    final dir = uPos - aPos;
+    final restDeg = math.atan2(dir.x.abs(), math.max(-dir.y, 0.001)) * 180.0 / math.pi;
+
+    const names = ['x', 'y', 'z'];
+    final deltas = [
+      probeAxis(armIdx, endIdx, 0),
+      probeAxis(armIdx, endIdx, 1),
+      probeAxis(armIdx, endIdx, 2),
+    ];
+
+    int flexIdx = 0;
+    double maxDz = -1.0;
+    for (int i = 0; i < 3; i++) {
+      if (deltas[i].z.abs() > maxDz) {
+        maxDz = deltas[i].z.abs();
+        flexIdx = i;
+      }
+    }
+    final flexSign = deltas[flexIdx].z >= 0 ? 1 : -1;
+
+    int abdIdx = 2;
+    double maxFrontal = -1.0;
+    for (int i = 0; i < 3; i++) {
+      if (i == flexIdx) continue;
+      final f = math.sqrt(deltas[i].x * deltas[i].x + deltas[i].y * deltas[i].y);
+      if (f > maxFrontal) {
+        maxFrontal = f;
+        abdIdx = i;
+      }
+    }
+    final abdSign = deltas[abdIdx].y >= 0 ? 1 : -1;
+
+    return {
+      'abductionAxis': names[abdIdx],
+      'abductionSign': abdSign,
+      'flexionAxis': names[flexIdx],
+      'flexionSign': flexSign,
+      'restElevationDeg': double.parse(restDeg.toStringAsFixed(1)),
+      'targetNeutralHangDeg': 10.0,
+    };
+  }
+
+  final lArmIdx = findNodeIndex('LeftArm');
+  final lForeIdx = findNodeIndex('LeftForeArm');
+  final lHandIdx = findNodeIndex('LeftHand');
+  final rArmIdx = findNodeIndex('RightArm');
+  final rForeIdx = findNodeIndex('RightForeArm');
+  final rHandIdx = findNodeIndex('RightHand');
+
+  final leftArmCal = probeArm(lArmIdx, lForeIdx, lHandIdx);
+  final rightArmCal = probeArm(rArmIdx, rForeIdx, rHandIdx);
+
+  // Drop arms to neutral hang before probing elbow flexion (+Z forward)
+  Map<String, dynamic> probeElbow(int? armIdx, Map<String, dynamic> armCal, int? foreIdx, int? handIdx) {
+    if (foreIdx == null || handIdx == null) return {'axis': 'x', 'sign': 1};
+    const names = ['x', 'y', 'z'];
+    int? abdIdx;
+    double savedAbd = 0.0;
+    if (armIdx != null) {
+      abdIdx = names.indexOf(armCal['abductionAxis'] as String);
+      savedAbd = nodeEulers[armIdx][abdIdx];
+      final restDeg = armCal['restElevationDeg'] as double;
+      final targetDeg = armCal['targetNeutralHangDeg'] as double;
+      final hangRad = math.max(0.0, restDeg - targetDeg) * math.pi / 180.0;
+      nodeEulers[armIdx][abdIdx] -= (armCal['abductionSign'] as int) * hangRad;
+    }
+    final res = probeBestAxis(foreIdx, handIdx, const Vec3(0, 0, 1));
+    if (armIdx != null && abdIdx != null) {
+      nodeEulers[armIdx][abdIdx] = savedAbd;
+    }
+    return res;
+  }
+
+  final leftElbowCal = probeElbow(lArmIdx, leftArmCal, lForeIdx, lHandIdx);
+  final rightElbowCal = probeElbow(rArmIdx, rightArmCal, rForeIdx, rHandIdx);
+
+  final lUpLegIdx = findNodeIndex('LeftUpLeg');
+  final lLegIdx = findNodeIndex('LeftLeg');
+  final rUpLegIdx = findNodeIndex('RightUpLeg');
+  final rLegIdx = findNodeIndex('RightLeg');
+  final rFootIdx = findNodeIndex('RightFoot');
+  final rToeIdx = findNodeIndex('RightToeBase');
+
+  Map<String, dynamic> probeHip(int? upLegIdx, int? legIdx, double abdDirX) {
+    if (upLegIdx == null || legIdx == null) {
+      return {'flexionAxis': 'x', 'flexionSign': 1, 'abductionAxis': 'z', 'abductionSign': abdDirX >= 0 ? 1 : -1};
+    }
+    final f = probeBestAxis(upLegIdx, legIdx, const Vec3(0, 0, 1));
+    final a = probeBestAxis(upLegIdx, legIdx, Vec3(abdDirX, 0, 0));
+    return {
+      'flexionAxis': f['axis'],
+      'flexionSign': f['sign'],
+      'abductionAxis': a['axis'],
+      'abductionSign': a['sign'],
+    };
+  }
+
+  final leftHipCal = probeHip(lUpLegIdx, lLegIdx, 1.0);
+  final rightHipCal = probeHip(rUpLegIdx, rLegIdx, -1.0);
+
+  final leftKneeCal = (lLegIdx != null && lFootIdx != null)
+      ? probeBestAxis(lLegIdx, lFootIdx, const Vec3(0, 0, -1))
+      : {'axis': 'x', 'sign': -1};
+  final rightKneeCal = (rLegIdx != null && rFootIdx != null)
+      ? probeBestAxis(rLegIdx, rFootIdx, const Vec3(0, 0, -1))
+      : {'axis': 'x', 'sign': -1};
+
+  final leftAnkleCal = (lFootIdx != null && lToeIdx != null)
+      ? probeBestAxis(lFootIdx, lToeIdx, const Vec3(0, 1, 0))
+      : {'axis': 'x', 'sign': 1};
+  final rightAnkleCal = (rFootIdx != null && rToeIdx != null)
+      ? probeBestAxis(rFootIdx, rToeIdx, const Vec3(0, 1, 0))
+      : {'axis': 'x', 'sign': 1};
 
   String detectedType = 'Standard';
   final sampleNames = matchedBones.values.toList();
@@ -280,9 +620,7 @@ Map<String, dynamic> analyzeGlbRig(File file) {
     detectedType = 'Unreal Engine';
   }
 
-  final isMixamo = detectedType == 'Mixamo';
-
-  final profile = <String, dynamic>{
+  return <String, dynamic>{
     'metadata': {
       'generatedBy': 'predd3d Rig Profile Generator',
       'detectedRigType': detectedType,
@@ -295,60 +633,16 @@ Map<String, dynamic> analyzeGlbRig(File file) {
     },
     'boneNameMapping': matchedBones,
     'kinematics': {
-      'leftArm': {
-        'abductionAxis': isMixamo ? 'z' : 'x',
-        'abductionSign': -1,
-        'flexionAxis': isMixamo ? 'x' : 'z',
-        'flexionSign': 1,
-        'restElevationDeg': double.parse(leftArmRestDeg.toStringAsFixed(1)),
-        'targetNeutralHangDeg': 10.0,
-      },
-      'rightArm': {
-        'abductionAxis': isMixamo ? 'z' : 'x',
-        'abductionSign': -1,
-        'flexionAxis': isMixamo ? 'x' : 'z',
-        'flexionSign': -1,
-        'restElevationDeg': double.parse(rightArmRestDeg.toStringAsFixed(1)),
-        'targetNeutralHangDeg': 10.0,
-      },
-      'leftElbow': {
-        'axis': isMixamo ? 'x' : 'z',
-        'sign': isMixamo ? -1 : 1,
-      },
-      'rightElbow': {
-        'axis': isMixamo ? 'x' : 'z',
-        'sign': isMixamo ? 1 : -1,
-      },
-      'leftHip': {
-        'flexionAxis': 'x',
-        'flexionSign': 1,
-        'abductionAxis': 'z',
-        'abductionSign': 1,
-      },
-      'rightHip': {
-        'flexionAxis': 'x',
-        'flexionSign': 1,
-        'abductionAxis': 'z',
-        'abductionSign': -1,
-      },
-      'leftKnee': {
-        'axis': 'x',
-        'sign': -1,
-      },
-      'rightKnee': {
-        'axis': 'x',
-        'sign': -1,
-      },
-      'leftAnkle': {
-        'axis': 'x',
-        'sign': 1,
-      },
-      'rightAnkle': {
-        'axis': 'x',
-        'sign': 1,
-      },
+      'leftArm': leftArmCal,
+      'rightArm': rightArmCal,
+      'leftElbow': leftElbowCal,
+      'rightElbow': rightElbowCal,
+      'leftHip': leftHipCal,
+      'rightHip': rightHipCal,
+      'leftKnee': leftKneeCal,
+      'rightKnee': rightKneeCal,
+      'leftAnkle': leftAnkleCal,
+      'rightAnkle': rightAnkleCal,
     },
   };
-
-  return profile;
 }
