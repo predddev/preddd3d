@@ -5,11 +5,11 @@ homepage: https://github.com/predddev/preddd3d
 repository: https://github.com/predddev/preddd3d
 issue_tracker: https://github.com/predddev/preddd3d/issues
 topics:
-  - 3d
   - animation
   - pose
   - skeleton
   - avatar
+  - fitness
 
 environment:
   sdk: ^3.11.4
