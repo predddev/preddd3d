@@ -24,7 +24,7 @@ Build fitness apps, physical therapy guides, martial arts trainers, or interacti
 - **JSON-Driven Dynamic Motion** — Load workouts or gestures straight from APIs, local JSON files, or AI output using `controller.playJson(jsonString)` and `HumanAnimation.fromJsonString(...)`.
 - **Universal `.glb` Humanoid Engine** — Supports ReadyPlayerMe, Mixamo, Blender Rigify, Unreal Engine, and VRM rigs with character-space quaternion kinematics, finger/thumb curling, and world-space foot grounding.
 - **Zero-Config WebGL Bundling** — Three.js + `GLTFLoader` + `OrbitControls` + `human_3d_renderer.js` are bundled inside `predd3d` package assets (`assets/js/`) — no manual `<script>` tags required in your `web/index.html`.
-- **Cross-Platform Fallback** — Renders WebGL 3D `.glb` models on Flutter Web and automatically falls back to the pure-Flutter procedural `HumanModel` (or your custom `fallbackBuilder`) on mobile/desktop.
+- **Same 3D Renderer on Every Platform** — `Human3DView` renders the identical scene (same `.glb`, camera, lighting, floor grid, orbit/zoom/pan, rig calibration) on Flutter Web **and** iOS/Android: on native it renders the same model with Flutter GPU / Flutter Scene (Impeller, no WebView). The pure-Flutter procedural `HumanModel` is only a fallback when the native GPU renderer cannot run or no `modelPath` is given.
 - **Built-in `dart run predd3d` CLI** — Validate whether any `.glb` rig is accepted, inspect joint axes, generate `*_rig.json`, and audit your project setup.
 
 ---
@@ -41,13 +41,34 @@ If you are loading `.glb` character assets in your app, declare your model folde
 dependencies:
   flutter:
     sdk: flutter
-  predd3d: ^0.1.0
+  predd3d: ^0.2.0
 
 flutter:
   uses-material-design: true
   assets:
     - assets/models/
 ```
+
+### Native (iOS/Android) one-time setup
+
+Native rendering uses Flutter GPU (via `flutter_scene`), which is off by
+default. Enable it once per platform (the bundled `example/` app already
+does this):
+
+* **iOS** — add to `ios/Runner/Info.plist`:
+
+  ```xml
+  <key>FLTEnableFlutterGPU</key><true/>
+  ```
+
+* **Android** — add inside `<application>` in `AndroidManifest.xml`:
+
+  ```xml
+  <meta-data android:name="io.flutter.embedding.android.EnableFlutterGPU" android:value="true" />
+  ```
+
+Requires Flutter ≥ 3.47. If Flutter GPU is not enabled, `Human3DView`
+falls back to `fallbackBuilder`/`HumanModel` instead of rendering the `.glb`.
 
 ---
 
@@ -253,7 +274,7 @@ HumanModel(
 ```bash
 cd example
 flutter pub get
-flutter run -d chrome
+flutter run -d chrome   # or: -d ios / -d android — same model, renderer and controls everywhere
 ```
 
 ---

@@ -17,6 +17,7 @@
   let restModelRootPos = new THREE.Vector3();
   let isAutoRotate = false;
   let currentPose = null;
+  let programmaticRigProfile = null;
   let activeLoadToken = 0;
 
   const deg2rad = (deg) => (deg * Math.PI) / 180.0;
@@ -168,7 +169,7 @@
     controls.minDistance = 0.8;
     controls.maxDistance = 6.5;
     controls.maxPolarAngle = Math.PI / 2 + 0.15;
-    controls.autoRotate = false;
+    controls.autoRotate = isAutoRotate;
     controls.autoRotateSpeed = 2.0;
 
     // 4. Lighting
@@ -366,6 +367,13 @@
             } else {
               calibrateModel();
               console.log(`[predd3d] ⚡ Used dynamic auto-calibration for: ${path}`);
+            }
+            // A rig profile passed programmatically via applyRigProfile()
+            // overrides both the companion *_rig.json and auto-calibration,
+            // even if it was applied before this model finished loading.
+            if (programmaticRigProfile) {
+              applyRigProfile(programmaticRigProfile);
+              console.log(`[predd3d] 📄 Re-applied programmatic Rig Profile for: ${path}`);
             }
             cacheRestWorldTransforms();
             calibrateFingers();
@@ -1027,6 +1035,7 @@
         return;
       }
     }
+    programmaticRigProfile = p;
     applyRigProfile(p);
     cacheRestWorldTransforms();
     calibrateFingers();

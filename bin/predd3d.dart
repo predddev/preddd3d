@@ -57,7 +57,7 @@ void main(List<String> args) {
 
   // Subcommand: version / -v
   if (firstArg == 'version' || firstArg == '-v' || firstArg == '--version') {
-    stdout.writeln('predd3d CLI version 0.1.0');
+    stdout.writeln('predd3d CLI version 0.2.0');
     return;
   }
 

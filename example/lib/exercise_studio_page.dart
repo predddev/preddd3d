@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:predd3d/predd3d.dart';
@@ -222,7 +224,10 @@ class _ExerciseStudioPageState extends State<ExerciseStudioPage> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFF111827).withValues(alpha: 0.9),
                   borderRadius: BorderRadius.circular(12),
@@ -233,7 +238,11 @@ class _ExerciseStudioPageState extends State<ExerciseStudioPage> {
                     value: _selectedAvatar,
                     isDense: true,
                     dropdownColor: const Color(0xFF111827),
-                    icon: Icon(Icons.keyboard_arrow_down, color: accent, size: 18),
+                    icon: Icon(
+                      Icons.keyboard_arrow_down,
+                      color: accent,
+                      size: 18,
+                    ),
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 12,
@@ -306,7 +315,10 @@ class _ExerciseStudioPageState extends State<ExerciseStudioPage> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFF111827).withValues(alpha: 0.92),
                   borderRadius: BorderRadius.circular(16),
@@ -372,8 +384,9 @@ class _ExerciseStudioPageState extends State<ExerciseStudioPage> {
                               AnimatedBuilder(
                                 animation: _controller,
                                 builder: (context, _) {
-                                  final progress =
-                                      _isPlaying ? _controller.animationTime : 0.0;
+                                  final progress = _isPlaying
+                                      ? _controller.animationTime
+                                      : 0.0;
                                   return ClipRRect(
                                     borderRadius: BorderRadius.circular(4),
                                     child: LinearProgressIndicator(
@@ -414,7 +427,9 @@ class _ExerciseStudioPageState extends State<ExerciseStudioPage> {
                               child: Text(
                                 '${spd}x',
                                 style: TextStyle(
-                                  color: _speed == spd ? accent : Colors.white60,
+                                  color: _speed == spd
+                                      ? accent
+                                      : Colors.white60,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -426,9 +441,17 @@ class _ExerciseStudioPageState extends State<ExerciseStudioPage> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      'Drag to orbit 360° • Scroll to zoom • Right-drag to pan',
-                      style: TextStyle(color: Colors.white38, fontSize: 10),
+                    Text(
+                      // Same OrbitControls gestures on every platform; only
+                      // the input words differ (touch vs mouse).
+                      (defaultTargetPlatform == TargetPlatform.android ||
+                              defaultTargetPlatform == TargetPlatform.iOS)
+                          ? 'Drag to orbit 360° • Pinch to zoom • Two-finger drag to pan'
+                          : 'Drag to orbit 360° • Scroll to zoom • Right-drag to pan',
+                      style: const TextStyle(
+                        color: Colors.white38,
+                        fontSize: 10,
+                      ),
                     ),
                   ],
                 ),
@@ -463,11 +486,7 @@ class _ExerciseStudioPageState extends State<ExerciseStudioPage> {
               color: active ? accent : const Color(0xFF374151),
             ),
           ),
-          child: Icon(
-            icon,
-            color: active ? accent : Colors.white70,
-            size: 18,
-          ),
+          child: Icon(icon, color: active ? accent : Colors.white70, size: 18),
         ),
       ),
     );
@@ -515,7 +534,9 @@ class _ExerciseStudioPageState extends State<ExerciseStudioPage> {
               ),
             ),
             Expanded(
-              child: _activeTab == 0 ? _buildWorkoutsList() : _buildJsonEditor(),
+              child: _activeTab == 0
+                  ? _buildWorkoutsList()
+                  : _buildJsonEditor(),
             ),
           ],
         ),
@@ -579,9 +600,7 @@ class _ExerciseStudioPageState extends State<ExerciseStudioPage> {
                   : const Color(0xFF0A0E17),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: isActive
-                    ? motion.accentColor
-                    : const Color(0xFF1F2937),
+                color: isActive ? motion.accentColor : const Color(0xFF1F2937),
               ),
             ),
             child: Row(
@@ -593,11 +612,7 @@ class _ExerciseStudioPageState extends State<ExerciseStudioPage> {
                     color: motion.accentColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(11),
                   ),
-                  child: Icon(
-                    motion.icon,
-                    color: motion.accentColor,
-                    size: 20,
-                  ),
+                  child: Icon(motion.icon, color: motion.accentColor, size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
