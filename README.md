@@ -4,6 +4,8 @@ A clean, **menu-free** Flutter package for driving 3D humanoid characters dynami
 
 Build fitness apps, physical therapy guides, martial arts trainers, or interactive 3D avatars — `predd3d` gives you **only the rig (`Human3DView` / `HumanModel`) and the controller (`HumanController`)** with zero forced menus, sidebars, or UI chrome.
 
+🌐 **[Visit the predd3d landing page & live demo →](https://predddev.github.io/predddev-site/predd3d)**
+
 ---
 
 ## Example Showcase — 3D Exercise Studio (`example/`)
